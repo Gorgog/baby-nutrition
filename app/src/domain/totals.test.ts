@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dayTotals, lastFinishedFeeding, weekByDay } from './totals';
+import { dayTotals, duplicateRunning, lastFinishedFeeding, weekByDay } from './totals';
+import type { FeedingEvent } from './types';
 import type { DiaryEvent } from './types';
 
 const d = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m);
@@ -50,5 +51,14 @@ describe('lastFinishedFeeding', () => {
 
   it('нет законченных — null', () => {
     expect(lastFinishedFeeding([feed('x', d(30, 1), null, 0)])).toBeNull();
+  });
+});
+
+describe('duplicateRunning', () => {
+  const run = (id: string, h: number, m: number, ml = 0) => feed(id, d(30, h, m), null, ml) as FeedingEvent;
+  it('пустые идущие кормления в пределах 10 минут от закончившегося — двойники', () => {
+    const kept = run('a', 14, 0, 40);
+    const list = [kept, run('b', 14, 1), run('c', 14, 9), run('far', 14, 30), run('full', 14, 2, 20), feed('done', d(30, 13, 58), d(30, 14, 10), 0)];
+    expect(duplicateRunning(list, kept).map((e) => e.id)).toEqual(['b', 'c']);
   });
 });
