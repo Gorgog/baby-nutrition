@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clock, hhmm, sinceText, stopwatch } from './format';
+import { clock, dose, hhmm, sinceText, stopwatch } from './format';
 
 describe('format', () => {
   it('hhmm — часы и минуты с нулями', () => {
@@ -23,5 +23,15 @@ describe('format', () => {
   it('clock — минуты длительности', () => {
     expect(clock(25 * 60_000)).toBe('25 мин');
     expect(clock(95 * 60_000)).toBe('1 ч 35 мин');
+  });
+
+  it('dose — доза с единицей: склонение капель, десятичная запятая', () => {
+    expect(dose(1, 'капли')).toBe('1 капля');
+    expect(dose(3, 'капли')).toBe('3 капли');
+    expect(dose(5, 'капли')).toBe('5 капель');
+    expect(dose(21, 'капли')).toBe('21 капля');
+    expect(dose(1.5, 'капли')).toBe('1,5 капли');
+    expect(dose(2.5, 'мл')).toBe('2,5 мл');
+    expect(dose(1, 'шт.')).toBe('1 шт.');
   });
 });
