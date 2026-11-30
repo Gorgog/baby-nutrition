@@ -102,6 +102,22 @@ await check('M1 два старта одновременно — фантом н
   await b.context().close();
 });
 
+// M1 (2-й круг): два старта одновременно, на одном «Отменить» — двойник второго телефона не остаётся фантомом.
+await check('M1b два старта, «Отменить» — фантом не висит', async () => {
+  const a = await page('mom@example.test');
+  const b = await page('dad@example.test');
+  await Promise.all([a, b].map((p) => p.getByRole('heading', { name: 'Сегодня' }).waitFor()));
+  await Promise.all([a, b].map((p) => p.getByRole('link', { name: /Начать кормление/ }).click()));
+  await Promise.all([a, b].map((p) => p.getByText('Кормление идёт').waitFor()));
+  await a.waitForTimeout(1000);
+  await a.getByRole('button', { name: /Отменить/ }).click();
+  await a.waitForTimeout(1500);
+  const left = (await running()).length;
+  expect(left === 0, `идущих кормлений осталось ${left}`);
+  await a.context().close();
+  await b.context().close();
+});
+
 // M2: «Сохранить» у последнего кормления без изменений не переставляет напоминание.
 await check('M2 «Сохранить» без изменений — напоминание то же', async () => {
   const p = await page();
