@@ -58,7 +58,14 @@ describe('duplicateRunning', () => {
   const run = (id: string, h: number, m: number, ml = 0) => feed(id, d(30, h, m), null, ml) as FeedingEvent;
   it('пустые идущие кормления в пределах 10 минут от закончившегося — двойники', () => {
     const kept = run('a', 14, 0, 40);
-    const list = [kept, run('b', 14, 1), run('c', 14, 9), run('far', 14, 30), run('full', 14, 2, 20), feed('done', d(30, 13, 58), d(30, 14, 10), 0)];
+    const list = [
+      kept,
+      run('b', 14, 1),
+      run('c', 14, 9),
+      run('far', 14, 30),
+      run('full', 14, 2, 20),
+      feed('done', d(30, 13, 58), d(30, 14, 10), 0)
+    ];
     expect(duplicateRunning(list, kept).map((e) => e.id)).toEqual(['b', 'c']);
   });
 });

@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import BackHeader from '../components/BackHeader.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import type { DiaperKind } from '../domain/types';
-import { fid, today } from '../state/session';
+import { fid, now, today } from '../state/session';
 
 const router = useRouter();
-const at = ref(new Date());
+// null — «сейчас»: время берётся в момент нажатия, а не открытия экрана (ревью M7).
+const picked = ref<Date | null>(null);
+const at = computed({ get: () => picked.value ?? now.value, set: (d: Date) => (picked.value = d) });
 const KINDS: { kind: DiaperKind; label: string; badge: string; cls: string }[] = [
   { kind: 'poop', label: 'Покакал', badge: 'К', cls: 'poop' },
   { kind: 'pee', label: 'Пописал', badge: 'П', cls: 'pee' },
@@ -16,7 +18,7 @@ const KINDS: { kind: DiaperKind; label: string; badge: string; cls: string }[] =
 ];
 
 function add(kind: DiaperKind) {
-  repo.addDiaper(fid(), kind, at.value);
+  repo.addDiaper(fid(), kind, picked.value ?? new Date());
   router.replace('/');
 }
 </script>

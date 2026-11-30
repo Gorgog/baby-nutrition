@@ -2,7 +2,7 @@
 // Вход по почте и паролю: два аккаунта семьи заводятся в консоли Firebase, регистрации в приложении нет.
 import { ref } from 'vue';
 import { signIn } from '../data/repo';
-import { session } from '../state/session';
+import { reloadSession, session } from '../state/session';
 
 const email = ref('');
 const password = ref('');
@@ -18,7 +18,9 @@ async function submit() {
   busy.value = true;
   try {
     // Переход на главную делает router.ts, когда семья вошедшего загрузится.
-    await signIn(email.value.trim(), password.value);
+    const cred = await signIn(email.value.trim(), password.value);
+    // Тот же аккаунт уже вошёл (семьи не было или не загрузилась) — смены пользователя не будет, перечитать вручную.
+    if (cred.user.uid === session.uid) await reloadSession();
   } catch {
     error.value = 'Не подошли почта или пароль. Нужна сеть для первого входа.';
   } finally {

@@ -3,12 +3,13 @@
 import { computed, ref } from 'vue';
 import { sameDay } from '../domain/day';
 import { hhmm } from '../domain/format';
+import { now as tick } from '../state/session';
 
 // showNow — писать «сейчас», пока время не меняли; withDate — всегда показывать дату с годом (дата рождения).
 const props = defineProps<{ modelValue: Date; label: string; showNow?: boolean; withDate?: boolean }>();
 const shown = computed(() => {
   const d = props.modelValue;
-  const now = new Date();
+  const now = tick.value;
   if (props.withDate) return `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}, ${hhmm(d)}`;
   if (props.showNow && Math.abs(now.getTime() - d.getTime()) < 60_000) return `сейчас, ${hhmm(d)}`;
   if (!sameDay(d, now)) return `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}, ${hhmm(d)}`;

@@ -7,6 +7,7 @@ import Icon from '../components/Icon.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import { hhmm, stopwatch } from '../domain/format';
+import { duplicateRunning } from '../domain/totals';
 import { fid, now, runningFeeding, session } from '../state/session';
 
 const router = useRouter();
@@ -14,8 +15,12 @@ const STEPS = [1, 5, 10, 20, 40, 50];
 const editing = ref(false);
 const typed = ref('');
 
+// Экран открывается только после первого снимка записей (session.ready, ревью H1): идущее кормление уже видно,
+// второе не заводится. Новое кормление снимает старое напоминание — иначе «пора кормить» придёт посреди него (M3).
 onMounted(() => {
-  if (!runningFeeding.value && session.family) repo.startFeeding(fid(), new Date());
+  if (runningFeeding.value || !session.family) return;
+  repo.startFeeding(fid(), new Date());
+  repo.clearReminder(fid());
 });
 
 const feeding = computed(() => runningFeeding.value);
@@ -46,7 +51,9 @@ function finish() {
   const f = feeding.value;
   if (!f) return;
   repo.updateFeeding(fid(), f.id, { endAt: new Date() });
-  router.replace(`/feeding/${f.id}/done`);
+  // Два телефона нажали «Начать» почти одновременно — пустой двойник второго телефона убрать (ревью M1).
+  for (const d of duplicateRunning(session.events, f)) repo.deleteEvent(fid(), d.id);
+  router.replace(`/feeding/${f.id}/done?new=1`);
 }
 function cancel() {
   const f = feeding.value;

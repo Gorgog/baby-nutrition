@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Итог кормления: правка «выпил», начала и конца; напоминание обоим телефонам через 2/3 ч или своё время.
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Icon from '../components/Icon.vue';
 import TimeField from '../components/TimeField.vue';
@@ -13,6 +13,8 @@ type Choice = '2h' | '3h' | 'custom' | 'none';
 const route = useRoute();
 const router = useRouter();
 const id = String(route.params.id);
+/** Пришли сюда из «Закончить кормление» — напоминание ставится; открыли старую запись — не трогается без выбора. */
+const isNew = route.query.new === '1';
 
 const f = computed(() => session.events.find((e): e is FeedingEvent => e.type === 'feeding' && e.id === id) ?? null);
 const isLatest = computed(() => lastFeeding.value?.id === id);
@@ -48,6 +50,19 @@ const saved = (() => {
 })();
 const choice = ref<Choice>(saved === 'custom' ? '3h' : saved);
 const customAt = ref(new Date(Date.now() + 3 * 3600_000));
+/** Выбор напоминания меняли на этом экране — только тогда «Сохранить» переставляет его (ревью M2). */
+const touched = ref(false);
+function pickChoice(c: Choice) {
+  choice.value = c;
+  touched.value = true;
+}
+const custom = computed({
+  get: () => customAt.value,
+  set: (d: Date) => {
+    customAt.value = d;
+    touched.value = true;
+  }
+});
 const dueAt = (c: Choice): Date | null => {
   const base = f.value?.endAt ?? new Date();
   if (c === '2h') return new Date(base.getTime() + 2 * 3600_000);
@@ -55,6 +70,24 @@ const dueAt = (c: Choice): Date | null => {
   if (c === 'custom') return customAt.value;
   return null;
 };
+// Правка старой записи: показать то напоминание, что стоит сейчас, а не любимый выбор.
+watch(
+  () => [session.reminder, f.value?.endAt] as const,
+  ([r, endAt]) => {
+    if (isNew || touched.value) return;
+    const live = r && !r.sentAt && r.dueAt.getTime() > Date.now() ? r.dueAt : null;
+    if (!live) return void (choice.value = 'none');
+    const after = endAt ? live.getTime() - endAt.getTime() : NaN;
+    if (after === 2 * 3600_000) choice.value = '2h';
+    else if (after === 3 * 3600_000) choice.value = '3h';
+    else {
+      choice.value = 'custom';
+      customAt.value = live;
+    }
+  },
+  { immediate: true }
+);
+const writesReminder = computed(() => isLatest.value && (isNew || touched.value));
 const options = computed(() =>
   (['2h', '3h', 'custom', 'none'] as Choice[]).map((c) => ({
     c,
@@ -63,12 +96,12 @@ const options = computed(() =>
   }))
 );
 const cta = computed(() => {
-  if (!isLatest.value || choice.value === 'none') return 'Сохранить';
+  if (!writesReminder.value || choice.value === 'none') return 'Сохранить';
   return `Сохранить · напомню в ${hhmm(dueAt(choice.value)!)}`;
 });
 
 function save() {
-  if (isLatest.value) {
+  if (writesReminder.value) {
     const at = dueAt(choice.value);
     if (at && at.getTime() > Date.now()) repo.setReminder(fid(), at);
     else repo.clearReminder(fid());
@@ -82,6 +115,8 @@ function save() {
 }
 function remove() {
   if (confirm('Удалить это кормление?')) {
+    // Удалили последнее кормление — напоминание было от него (ревью M3).
+    if (isLatest.value) repo.clearReminder(fid());
     repo.deleteEvent(fid(), id);
     router.replace('/');
   }
@@ -127,11 +162,11 @@ function remove() {
           class="opt"
           :class="{ on: choice === o.c }"
           :aria-pressed="choice === o.c"
-          @click="choice = o.c"
+          @click="pickChoice(o.c)"
         >
           <span class="ol">{{ o.label }}</span><span class="oh">{{ o.hint }}</span>
         </button>
-        <TimeField v-if="choice === 'custom'" v-model="customAt" label="Напомнить в" />
+        <TimeField v-if="choice === 'custom'" v-model="custom" label="Напомнить в" />
         <p class="note"><Icon name="bell" :size="18" /> Уведомление придёт на оба телефона, даже если приложение закрыто.</p>
       </section>
     </template>

@@ -7,7 +7,7 @@ import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import type { MedicineUnit } from '../domain/types';
 import { dose } from '../domain/format';
-import { fid, session } from '../state/session';
+import { fid, now, session } from '../state/session';
 
 const router = useRouter();
 const UNITS: MedicineUnit[] = ['капли', 'мл', 'шт.'];
@@ -16,7 +16,9 @@ const newName = ref('');
 const adding = ref(false);
 const amount = ref(1);
 const unit = ref<MedicineUnit>('капли');
-const at = ref(new Date());
+// null — «сейчас»: время берётся в момент «Записать», а не открытия экрана (ревью M7).
+const picked = ref<Date | null>(null);
+const at = computed({ get: () => picked.value ?? now.value, set: (d: Date) => (picked.value = d) });
 
 watch(
   () => session.medicines,
@@ -55,7 +57,7 @@ function onAmount(e: Event) {
 
 function save() {
   if (!canSave.value) return;
-  repo.addMedicineEvent(fid(), { name: name.value, amount: amount.value, unit: unit.value, at: at.value });
+  repo.addMedicineEvent(fid(), { name: name.value, amount: amount.value, unit: unit.value, at: picked.value ?? new Date() });
   // Список «добавляли раньше» помнит последнюю дозу и единицу.
   repo.saveMedicine(fid(), { id: pickedId.value ?? undefined, name: name.value, usualAmount: amount.value, unit: unit.value });
   router.replace('/');

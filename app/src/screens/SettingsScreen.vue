@@ -20,10 +20,16 @@ const themes = (Object.keys(THEMES) as ThemeId[]).map((id) => ({
   swatch: THEMES[id].vars['--accent']
 }));
 const busy = ref(false);
+const csvError = ref('');
 async function exportCsv() {
   busy.value = true;
+  csvError.value = '';
   try {
     await downloadCsv(fid());
+  } catch (e) {
+    // Отмена «Поделиться» — не ошибка; без сети выгрузка не собирается (неполный файл хуже, чем никакого).
+    if (!(e instanceof Error && e.name === 'AbortError'))
+      csvError.value = 'Для выгрузки нужна сеть — попробуйте, когда она появится.';
   } finally {
     busy.value = false;
   }
@@ -75,11 +81,18 @@ async function out() {
       </button>
       <button type="button" class="link-btn quiet" @click="out">Выйти</button>
     </div>
+    <p v-if="csvError" class="csv-err" role="alert">{{ csvError }}</p>
     <BottomNav />
   </main>
 </template>
 
 <style scoped>
+.csv-err {
+  margin: 0;
+  color: var(--danger);
+  font-size: 14px;
+  text-align: center;
+}
 .head {
   min-height: 44px;
   display: flex;

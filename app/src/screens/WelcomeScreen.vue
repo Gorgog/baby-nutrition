@@ -29,6 +29,8 @@ function start() {
   if (!birth.value) return;
   const old = session.family?.birthAt?.getTime();
   if (old !== birth.value.getTime()) repo.setBirth(fid(), birth.value);
+  // Снимок семьи с новой датой приходит позже перехода — без этого роутер вернул бы на /welcome (ревью H2).
+  if (session.family) session.family = { ...session.family, birthAt: birth.value };
   markWelcomed();
   router.replace('/');
 }

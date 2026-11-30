@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router';
 import { session } from './state/session';
+
+// Экран входа не прячем на время загрузки семьи: иначе он пересоздаётся и стирает почту и пароль (ревью M4).
+const route = useRoute();
 </script>
 
 <template>
-  <div v-if="!session.ready" class="boot" role="status">Загружаем…</div>
+  <div v-if="!session.ready && !route.meta.open" class="boot" role="status">Загружаем…</div>
   <RouterView v-else />
 </template>
 

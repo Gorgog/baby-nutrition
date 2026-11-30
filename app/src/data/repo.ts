@@ -6,6 +6,7 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  getDocsFromServer,
   limit,
   onSnapshot,
   query,
@@ -88,8 +89,9 @@ export function watchEvents(fid: string, from: Date, cb: (events: DiaryEvent[]) 
   });
 }
 
+/** Все записи семьи — с сервера: кэш телефона держит только последние дни, офлайн-выгрузка вышла бы неполной (ревью M8). */
 export async function allEvents(fid: string): Promise<DiaryEvent[]> {
-  const snap = await getDocs(collection(db, 'families', fid, 'events'));
+  const snap = await getDocsFromServer(collection(db, 'families', fid, 'events'));
   return snap.docs.map((d) => parseEvent(d.id, d.data())).filter((e): e is DiaryEvent => e !== null);
 }
 

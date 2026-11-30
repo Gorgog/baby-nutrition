@@ -59,3 +59,16 @@ export function feedingInProgress(events: readonly DiaryEvent[]): FeedingEvent |
   }
   return best;
 }
+
+/** Пустые идущие кормления, начатые в пределах 10 минут от `kept`: двойники от одновременного «Начать» на двух телефонах. */
+export function duplicateRunning(events: readonly DiaryEvent[], kept: FeedingEvent): FeedingEvent[] {
+  const WINDOW = 10 * 60_000;
+  return events.filter(
+    (e): e is FeedingEvent =>
+      e.type === 'feeding' &&
+      e.id !== kept.id &&
+      e.endAt === null &&
+      e.ml === 0 &&
+      Math.abs(e.startAt.getTime() - kept.startAt.getTime()) <= WINDOW
+  );
+}

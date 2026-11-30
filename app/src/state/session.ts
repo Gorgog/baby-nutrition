@@ -28,45 +28,54 @@ const stopAll = () => {
   subs = [];
 };
 
-export function startSession() {
-  repo.onUser(async (user) => {
-    stopAll();
-    // Пока не узнали семью вошедшего — «загрузка», иначе проверка маршрута увидит полусостояние.
-    if (user) session.ready = false;
-    Object.assign(session, {
-      uid: user?.uid ?? '',
-      family: null,
-      noFamily: false,
-      loadError: '',
-      events: [],
-      medicines: [],
-      reminder: null
-    });
-    if (!user) {
-      session.ready = true;
+/** Сколько ждать первый снимок записей, прежде чем показать экраны (офлайн с пустым кэшем). */
+const FIRST_SNAPSHOT_MS = 4000;
+
+async function load(uid: string) {
+  stopAll();
+  // Пока не узнали семью и записи — «загрузка»: иначе маршруты и экраны решают по полусостоянию
+  // (ревью H1: экран кормления видел пустой список и заводил второе кормление).
+  session.ready = false;
+  Object.assign(session, { uid, family: null, noFamily: false, loadError: '', events: [], medicines: [], reminder: null });
+  if (!uid) {
+    session.ready = true;
+    return;
+  }
+  try {
+    const fam = await repo.findFamily(uid);
+    if (!fam) {
+      session.noFamily = true;
       return;
     }
-    try {
-      const fam = await repo.findFamily(user.uid);
-      if (!fam) {
-        session.noFamily = true;
-        return;
-      }
-      session.family = fam;
-      const from = addDays(startOfDay(new Date()), -8);
-      subs.push(
-        repo.watchFamily(fam.id, (f) => (session.family = f)),
-        repo.watchEvents(fam.id, from, (e) => (session.events = e)),
-        repo.watchMedicines(fam.id, (m) => (session.medicines = m)),
-        repo.watchReminder(fam.id, (r) => (session.reminder = r))
-      );
-    } catch (e) {
-      console.error('Не удалось загрузить семью', e);
-      session.loadError = e instanceof Error ? e.message : String(e);
-    } finally {
-      session.ready = true;
-    }
-  });
+    session.family = fam;
+    const from = addDays(startOfDay(new Date()), -8);
+    let firstEvents: () => void = () => undefined;
+    const gotEvents = new Promise<void>((resolve) => (firstEvents = resolve));
+    subs.push(
+      repo.watchFamily(fam.id, (f) => (session.family = f)),
+      repo.watchEvents(fam.id, from, (e) => {
+        session.events = e;
+        firstEvents();
+      }),
+      repo.watchMedicines(fam.id, (m) => (session.medicines = m)),
+      repo.watchReminder(fam.id, (r) => (session.reminder = r))
+    );
+    await Promise.race([gotEvents, new Promise((r) => setTimeout(r, FIRST_SNAPSHOT_MS))]);
+  } catch (e) {
+    console.error('Не удалось загрузить семью', e);
+    session.loadError = e instanceof Error ? e.message : String(e);
+  } finally {
+    session.ready = true;
+  }
+}
+
+export function startSession() {
+  repo.onUser((user) => void load(user?.uid ?? ''));
+}
+
+/** Повторный вход тем же аккаунтом не меняет пользователя — перечитать семью вручную (ревью M4). */
+export function reloadSession() {
+  return load(session.uid);
 }
 
 export const fid = () => session.family?.id ?? '';
