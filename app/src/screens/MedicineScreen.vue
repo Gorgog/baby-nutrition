@@ -6,6 +6,7 @@ import BackHeader from '../components/BackHeader.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import type { MedicineUnit } from '../domain/types';
+import { dose } from '../domain/format';
 import { fid, session } from '../state/session';
 
 const router = useRouter();
@@ -46,7 +47,6 @@ const name = computed(() =>
   adding.value ? newName.value.trim() : (session.medicines.find((m) => m.id === pickedId.value)?.name ?? '')
 );
 const canSave = computed(() => name.value.length > 0 && name.value.length <= 80 && amount.value > 0);
-const fmt = (n: number) => String(n).replace('.', ',');
 
 function onAmount(e: Event) {
   const v = parseFloat((e.target as HTMLInputElement).value.replace(',', '.'));
@@ -80,7 +80,7 @@ function save() {
         >
           <span class="dot"></span>
           <span class="n">{{ m.name }}</span>
-          <span class="u">обычно {{ fmt(m.usualAmount) }} {{ m.unit }}</span>
+          <span class="u">обычно {{ dose(m.usualAmount, m.unit) }}</span>
         </button>
         <div v-if="adding" class="new">
           <label for="med-name" class="label">Новое лекарство</label>
@@ -117,7 +117,7 @@ function save() {
 
     <div class="spacer"></div>
     <button type="button" class="btn-primary" :disabled="!canSave" @click="save">
-      Записать<template v-if="name"> · {{ fmt(amount) }} {{ unit }}</template>
+      Записать<template v-if="name"> · {{ dose(amount, unit) }}</template>
     </button>
   </main>
 </template>

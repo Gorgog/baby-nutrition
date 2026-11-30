@@ -6,7 +6,6 @@ import PushCard from '../components/PushCard.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import { downloadCsv } from '../data/exportCsv';
-import { hhmm } from '../domain/format';
 import { applyTheme, theme, THEMES, type ThemeId } from '../theme/theme';
 import { fid, session } from '../state/session';
 
@@ -14,10 +13,6 @@ const router = useRouter();
 const birth = computed({
   get: () => session.family?.birthAt ?? new Date(),
   set: (d: Date) => repo.setBirth(fid(), d)
-});
-const bornText = computed(() => {
-  const b = session.family?.birthAt;
-  return b ? `${b.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}, ${hhmm(b)}` : 'не указана';
 });
 const themes = (Object.keys(THEMES) as ThemeId[]).map((id) => ({
   id,
@@ -61,9 +56,7 @@ async function out() {
     </section>
 
     <section class="card">
-      <span class="label">Малыш — дата и время рождения</span>
-      <b>{{ bornText }}</b>
-      <TimeField v-model="birth" label="Изменить" />
+      <TimeField v-model="birth" label="Малыш — дата и время рождения" with-date />
       <RouterLink to="/age" class="more">Возраст подробно →</RouterLink>
     </section>
 

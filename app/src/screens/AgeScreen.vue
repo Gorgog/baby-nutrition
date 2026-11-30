@@ -52,8 +52,7 @@ const avg = computed(() => {
       </section>
       <div class="grid">
         <div v-for="u in units" :key="u.l" class="tile">
-          <span class="v tabular">{{ u.v }}</span
-          ><span class="label">{{ u.l }}</span>
+          <span class="v tabular">{{ u.v }}</span><span class="label">{{ u.l }}</span>
         </div>
       </div>
       <section class="card">

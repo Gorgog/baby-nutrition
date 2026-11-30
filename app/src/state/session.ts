@@ -11,6 +11,8 @@ export const session = reactive({
   uid: '' as string,
   family: null as repo.Family | null,
   noFamily: false,
+  /** Семью не удалось загрузить (нет сети при первом входе, отказ правил) — показать на экране входа. */
+  loadError: '',
   events: [] as DiaryEvent[],
   medicines: [] as Medicine[],
   reminder: null as repo.Reminder | null
@@ -29,7 +31,17 @@ const stopAll = () => {
 export function startSession() {
   repo.onUser(async (user) => {
     stopAll();
-    Object.assign(session, { uid: user?.uid ?? '', family: null, noFamily: false, events: [], medicines: [], reminder: null });
+    // Пока не узнали семью вошедшего — «загрузка», иначе проверка маршрута увидит полусостояние.
+    if (user) session.ready = false;
+    Object.assign(session, {
+      uid: user?.uid ?? '',
+      family: null,
+      noFamily: false,
+      loadError: '',
+      events: [],
+      medicines: [],
+      reminder: null
+    });
     if (!user) {
       session.ready = true;
       return;
@@ -48,6 +60,9 @@ export function startSession() {
         repo.watchMedicines(fam.id, (m) => (session.medicines = m)),
         repo.watchReminder(fam.id, (r) => (session.reminder = r))
       );
+    } catch (e) {
+      console.error('Не удалось загрузить семью', e);
+      session.loadError = e instanceof Error ? e.message : String(e);
     } finally {
       session.ready = true;
     }

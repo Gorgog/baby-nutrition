@@ -1,9 +1,19 @@
 <script setup lang="ts">
 // Время записи: по умолчанию «сейчас», «изменить» открывает поле даты и времени.
 import { computed, ref } from 'vue';
+import { sameDay } from '../domain/day';
 import { hhmm } from '../domain/format';
 
-const props = defineProps<{ modelValue: Date; label: string; showNow?: boolean }>();
+// showNow — писать «сейчас», пока время не меняли; withDate — всегда показывать дату с годом (дата рождения).
+const props = defineProps<{ modelValue: Date; label: string; showNow?: boolean; withDate?: boolean }>();
+const shown = computed(() => {
+  const d = props.modelValue;
+  const now = new Date();
+  if (props.withDate) return `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}, ${hhmm(d)}`;
+  if (props.showNow && Math.abs(now.getTime() - d.getTime()) < 60_000) return `сейчас, ${hhmm(d)}`;
+  if (!sameDay(d, now)) return `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}, ${hhmm(d)}`;
+  return hhmm(d);
+});
 const emit = defineEmits<{ 'update:modelValue': [Date] }>();
 const editing = ref(false);
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -23,7 +33,7 @@ function onInput(e: Event) {
     <div class="col">
       <span class="label">{{ label }}</span>
       <template v-if="!editing">
-        <span class="val tabular">{{ showNow ? 'сейчас, ' : '' }}{{ hhmm(modelValue) }}</span>
+        <span class="val tabular">{{ shown }}</span>
       </template>
       <input v-else type="datetime-local" :value="local" :aria-label="label" @change="onInput" />
     </div>

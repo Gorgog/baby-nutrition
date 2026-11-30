@@ -4,7 +4,7 @@ import Icon from '../components/Icon.vue';
 import BottomNav from '../components/BottomNav.vue';
 import { lastFeeding, now, runningFeeding, session, today, todayFeed } from '../state/session';
 import { babyAge, plural } from '../domain/age';
-import { clock, hhmm, sinceText } from '../domain/format';
+import { clock, dose, hhmm, sinceText } from '../domain/format';
 import type { DiaryEvent } from '../domain/types';
 
 const weekday = computed(() =>
@@ -49,8 +49,7 @@ function row(e: DiaryEvent) {
       amount: `${e.ml} мл`,
       to: e.endAt ? `/feeding/${e.id}/done` : '/feeding'
     };
-  if (e.type === 'medicine')
-    return { time: hhmm(e.startAt), what: e.name, amount: `${String(e.amount).replace('.', ',')} ${e.unit}`, to: '' };
+  if (e.type === 'medicine') return { time: hhmm(e.startAt), what: e.name, amount: dose(e.amount, e.unit), to: '' };
   return { time: hhmm(e.startAt), what: `Подгузник · ${DIAPER[e.kind]}`, amount: '', to: '' };
 }
 const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })));

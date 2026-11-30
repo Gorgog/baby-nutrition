@@ -42,3 +42,14 @@ router.beforeEach(async (to) => {
   if (to.path !== '/welcome' && (!welcomed() || !session.family?.birthAt)) return '/welcome';
   return true;
 });
+
+// Вход или выход сменили сессию, а маршрут остался прежним — перепроверить его теми же правилами.
+watch(
+  () => [session.ready, session.uid, session.family?.id] as const,
+  ([ready]) => {
+    // Пока идёт первый переход (адрес ещё стартовый, без совпадений), проверку сделает он сам — не перебивать его.
+    if (!ready || router.currentRoute.value.matched.length === 0) return;
+    // force: переход на тот же адрес иначе пропускается, и проверка выше не запускается.
+    void router.replace({ path: router.currentRoute.value.fullPath, force: true });
+  }
+);

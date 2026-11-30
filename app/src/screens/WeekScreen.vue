@@ -58,8 +58,7 @@ async function exportCsv() {
         <span class="v">{{ avgMl }} мл</span><span class="label">в среднем за день</span>
       </div>
       <div class="tile">
-        <span class="v">{{ avgFeeds }}</span
-        ><span class="label">кормлений в день</span>
+        <span class="v">{{ avgFeeds }}</span><span class="label">кормлений в день</span>
       </div>
     </div>
 

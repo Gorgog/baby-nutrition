@@ -27,7 +27,7 @@ async function shot(name, what) {
   n += 1;
   const file = `${String(n).padStart(2, '0')}-${name}.png`;
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `${out}/${file}`, fullPage: true });
+  await page.screenshot({ path: `${out}/${file}`, fullPage: false });
   console.log(`${file} — ${what}`);
 }
 
@@ -46,9 +46,9 @@ await shot('main', 'главная: прошло с кормления, напо
 
 await page.getByRole('link', { name: /Начать кормление/ }).click();
 await page.getByText('Кормление идёт').waitFor();
-await page.getByRole('button', { name: '+40' }).click();
-await page.getByRole('button', { name: '+5' }).click();
-await page.getByRole('button', { name: '−1' }).click();
+await page.getByRole('button', { name: '+40', exact: true }).click();
+await page.getByRole('button', { name: '+5', exact: true }).click();
+await page.getByRole('button', { name: '−1', exact: true }).click();
 await shot('feeding', 'кормление идёт: начало само, +40 +5 −1 = 44 мл');
 await page.getByRole('button', { name: 'Ввести, сколько выпил' }).click();
 await page.getByLabel('Сколько выпил, мл').fill('50');

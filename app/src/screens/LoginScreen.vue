@@ -1,11 +1,9 @@
 <script setup lang="ts">
 // Вход по почте и паролю: два аккаунта семьи заводятся в консоли Firebase, регистрации в приложении нет.
 import { ref } from 'vue';
-import { useRouter } from 'vue-router';
 import { signIn } from '../data/repo';
 import { session } from '../state/session';
 
-const router = useRouter();
 const email = ref('');
 const password = ref('');
 const error = ref('');
@@ -19,8 +17,8 @@ async function submit() {
   }
   busy.value = true;
   try {
+    // Переход на главную делает router.ts, когда семья вошедшего загрузится.
     await signIn(email.value.trim(), password.value);
-    router.replace('/');
   } catch {
     error.value = 'Не подошли почта или пароль. Нужна сеть для первого входа.';
   } finally {
