@@ -172,6 +172,11 @@ export async function saveSubscription(fid: string, sub: PushSubscriptionJSON, d
   });
 }
 
+/** Выход с телефона: его подписка больше не получает напоминаний семьи. */
+export async function deleteSubscription(fid: string, endpoint: string) {
+  fire(deleteDoc(doc(db, 'families', fid, 'subscriptions', await subscriptionId(endpoint))));
+}
+
 async function subscriptionId(endpoint: string): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint));
   return Array.from(new Uint8Array(hash).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');

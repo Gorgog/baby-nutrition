@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import BackHeader from '../components/BackHeader.vue';
-import { babyAge, NEONATAL_DAYS, plural } from '../domain/age';
+import { agePeriod, babyAge, NEONATAL_DAYS, plural } from '../domain/age';
 import { hhmm } from '../domain/format';
 import { now, session, week } from '../state/session';
 
@@ -57,7 +57,7 @@ const avg = computed(() => {
       </div>
       <section class="card">
         <div class="per">
-          <b>{{ a.neonatal ? 'Новорождённый' : 'Грудной возраст' }}</b>
+          <b>{{ agePeriod(a) }}</b>
           <span v-if="a.neonatal" class="label">день {{ a.dayOfLife }} из {{ NEONATAL_DAYS }}</span>
         </div>
         <div v-if="a.neonatal" class="track">

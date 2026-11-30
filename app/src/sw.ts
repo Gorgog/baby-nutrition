@@ -34,8 +34,10 @@ self.addEventListener('push', (event) => {
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       data: { url: n.navigate ?? '/' },
-      requireInteraction: true
-    })
+      requireInteraction: true,
+      // Тот же tag заменяет прошлое уведомление — без renotify замена приходит беззвучно (Chrome/Android).
+      renotify: true
+    } as NotificationOptions & { renotify: boolean }) // renotify нет в lib.dom TypeScript, браузеры его знают
   );
 });
 

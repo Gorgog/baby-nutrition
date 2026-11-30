@@ -1,6 +1,6 @@
 // Web Push на этом телефоне (решение push-timer-vue: прямой Web Push по VAPID, не FCM).
 // iPhone: пуш работает только в приложении, добавленном на экран «Домой» (iOS 16.4+), и разрешение — только по нажатию.
-import { saveSubscription } from '../data/repo';
+import { deleteSubscription, saveSubscription } from '../data/repo';
 
 export type PushState = 'unsupported' | 'need-install' | 'not-configured' | 'default' | 'denied' | 'granted';
 
@@ -34,9 +34,30 @@ function deviceName(): string {
 
 async function subscribe(): Promise<PushSubscription> {
   const reg = await navigator.serviceWorker.ready;
+  const key = keyBytes(VAPID!);
   const existing = await reg.pushManager.getSubscription();
-  if (existing) return existing;
-  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID!) });
+  // Подписка на старый VAPID-ключ (ключ сменили) не примет пуши — переподписаться.
+  const cur = existing?.options.applicationServerKey;
+  if (existing && cur && sameBytes(new Uint8Array(cur), key)) return existing;
+  if (existing) await existing.unsubscribe();
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/** Выход из аккаунта: отписать этот телефон, чтобы напоминания семьи на него больше не шли. */
+export async function dropPush(fid: string): Promise<void> {
+  try {
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return;
+    if (fid) await deleteSubscription(fid, sub.endpoint);
+    await sub.unsubscribe(); // даже без сети: сервер получит 410 и удалит подписку сам
+  } catch (e) {
+    console.warn('Не удалось отписать телефон от уведомлений', e);
+  }
 }
 
 /** По нажатию «Разрешить уведомления»: спросить разрешение, подписаться, сохранить подписку семье. */

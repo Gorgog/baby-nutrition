@@ -70,3 +70,9 @@ export function plural(n: number, forms: readonly [string, string, string]): str
   if (b >= 2 && b <= 4) return forms[1];
   return forms[2];
 }
+
+/** Подпись периода на экране возраста: первые 28 дней, до года, старше года (ревью L3 — не «грудной» после года). */
+export function agePeriod(a: BabyAge): string {
+  if (a.neonatal) return 'Новорождённый';
+  return a.years < 1 ? 'Грудной возраст' : 'Старше года';
+}

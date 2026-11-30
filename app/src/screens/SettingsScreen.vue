@@ -6,6 +6,7 @@ import PushCard from '../components/PushCard.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import { downloadCsv } from '../data/exportCsv';
+import { dropPush } from '../push/push';
 import { applyTheme, theme, THEMES, type ThemeId } from '../theme/theme';
 import { fid, session } from '../state/session';
 
@@ -35,6 +36,7 @@ async function exportCsv() {
   }
 }
 async function out() {
+  await dropPush(fid());
   await repo.logOut();
   router.replace('/login');
 }

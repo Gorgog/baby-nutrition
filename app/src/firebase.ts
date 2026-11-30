@@ -11,7 +11,9 @@ import {
 import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 
 const env = import.meta.env;
-export const useEmulators = env.VITE_USE_EMULATORS === '1' || !env.VITE_FIREBASE_PROJECT_ID;
+// Эмуляторы — явно (VITE_USE_EMULATORS=1) или в npm run dev без прод-конфига; прод-сборку без конфига
+// ловит vite.config.ts (ревью L4), чтобы установленное приложение не стучалось в localhost.
+export const useEmulators = env.VITE_USE_EMULATORS === '1' || (env.DEV && !env.VITE_FIREBASE_PROJECT_ID);
 
 const config = useEmulators
   ? { apiKey: 'demo-key', authDomain: 'demo-baby-nutrition.firebaseapp.com', projectId: 'demo-baby-nutrition', appId: 'demo' }

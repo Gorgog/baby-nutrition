@@ -34,7 +34,7 @@ const reminder = computed(() => {
 });
 
 const stats = computed(() => [
-  { value: today.value.feedings, label: 'кормлений', cls: '' },
+  { value: today.value.feedings, label: plural(today.value.feedings, ['кормление', 'кормления', 'кормлений']), cls: '' },
   { value: today.value.ml, label: 'мл за день', cls: '' },
   { value: today.value.poop, label: 'покакал', cls: 'poop' },
   { value: today.value.pee, label: 'пописал', cls: 'pee' }
