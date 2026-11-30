@@ -38,7 +38,8 @@ async function subscribe(): Promise<PushSubscription> {
   const existing = await reg.pushManager.getSubscription();
   // Подписка на старый VAPID-ключ (ключ сменили) не примет пуши — переподписаться.
   const cur = existing?.options.applicationServerKey;
-  if (existing && cur && sameBytes(new Uint8Array(cur), key)) return existing;
+  // Браузер не отдаёт ключ (null) — считать подписку годной, иначе переподписка на каждом запуске.
+  if (existing && (!cur || sameBytes(new Uint8Array(cur), key))) return existing;
   if (existing) await existing.unsubscribe();
   return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
 }

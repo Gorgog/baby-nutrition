@@ -31,7 +31,11 @@ const stopAll = () => {
 /** Сколько ждать первый снимок записей, прежде чем показать экраны (офлайн с пустым кэшем). */
 const FIRST_SNAPSHOT_MS = 4000;
 
+/** Номер последнего load: устаревший вызов (быстрый выход и вход) не пишет в сессию. */
+let gen = 0;
+
 async function load(uid: string) {
+  const my = ++gen;
   stopAll();
   // Пока не узнали семью и записи — «загрузка»: иначе маршруты и экраны решают по полусостоянию
   // (ревью H1: экран кормления видел пустой список и заводил второе кормление).
@@ -43,6 +47,7 @@ async function load(uid: string) {
   }
   try {
     const fam = await repo.findFamily(uid);
+    if (my !== gen) return;
     if (!fam) {
       session.noFamily = true;
       return;
@@ -63,9 +68,9 @@ async function load(uid: string) {
     await Promise.race([gotEvents, new Promise((r) => setTimeout(r, FIRST_SNAPSHOT_MS))]);
   } catch (e) {
     console.error('Не удалось загрузить семью', e);
-    session.loadError = e instanceof Error ? e.message : String(e);
+    if (my === gen) session.loadError = e instanceof Error ? e.message : String(e);
   } finally {
-    session.ready = true;
+    if (my === gen) session.ready = true;
   }
 }
 

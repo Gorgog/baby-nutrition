@@ -57,7 +57,11 @@ function finish() {
 }
 function cancel() {
   const f = feeding.value;
-  if (f) repo.deleteEvent(fid(), f.id);
+  if (f) {
+    // Пустой двойник второго телефона тоже не нужен — иначе он висит «идущим» (2-й круг ревью, M1).
+    for (const d of duplicateRunning(session.events, f)) repo.deleteEvent(fid(), d.id);
+    repo.deleteEvent(fid(), f.id);
+  }
   router.replace('/');
 }
 watch(editing, (on) => on && setTimeout(() => document.getElementById('ml-input')?.focus(), 0));

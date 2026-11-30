@@ -18,9 +18,12 @@ async function submit() {
   busy.value = true;
   try {
     // Переход на главную делает router.ts, когда семья вошедшего загрузится.
+    // Кто вошёл до нажатия — запомнить ДО signIn: onAuthStateChanged срабатывает раньше, чем signIn вернётся,
+    // и session.uid уже новый даже при первом входе (2-й круг ревью: семья грузилась дважды).
+    const before = session.uid;
     const cred = await signIn(email.value.trim(), password.value);
     // Тот же аккаунт уже вошёл (семьи не было или не загрузилась) — смены пользователя не будет, перечитать вручную.
-    if (cred.user.uid === session.uid) await reloadSession();
+    if (before && cred.user.uid === before) await reloadSession();
   } catch {
     error.value = 'Не подошли почта или пароль. Нужна сеть для первого входа.';
   } finally {
