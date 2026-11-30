@@ -20,10 +20,13 @@ function sender(): PushSender {
   webpush.setVapidDetails(APP_URL.value(), VAPID_PUBLIC_KEY.value(), VAPID_PRIVATE_KEY.value());
   return {
     async send(sub, payload) {
+      // topic — по tag уведомления: недоставленный тест не вытесняет недоставленное напоминание (ревью L2).
+      const tag = (payload as { notification?: { tag?: string } }).notification?.tag ?? 'feeding';
       await webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, JSON.stringify(payload), {
         TTL: 60 * 60,
         urgency: 'high',
-        topic: 'feeding'
+        topic: tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'feeding',
+        timeout: 10_000
       });
     }
   };
@@ -46,12 +49,18 @@ const store: ReminderStore = {
     return db.runTransaction(async (tx) => {
       const d = await tx.get(ref);
       if (!d.exists || d.get('sentAt')) return false;
+      // Клиент мог успеть переставить напоминание на позже (ревью M6) — не отправлять раньше срока.
+      if ((d.get('dueAt') as Timestamp).toMillis() > now.getTime()) return false;
       tx.update(ref, { sentAt: Timestamp.fromDate(now), attempts });
       return true;
     });
   },
   async release(fid) {
-    await db.collection('reminders').doc(fid).update({ sentAt: null });
+    // Документ мог исчезнуть (клиент снял напоминание) — тогда и повторять нечего.
+    const ref = db.collection('reminders').doc(fid);
+    await db.runTransaction(async (tx) => {
+      if ((await tx.get(ref)).exists) tx.update(ref, { sentAt: null });
+    });
   },
   subscriptions: familySubscriptions,
   async deleteSubscription(fid, id) {
@@ -72,6 +81,7 @@ export const sendTestPush = onCall({ region: REGION, secrets: [VAPID_PRIVATE_KEY
   const uid = req.auth?.uid;
   const fid = String((req.data as { fid?: unknown })?.fid ?? '');
   if (!uid) throw new HttpsError('unauthenticated', 'Нужно войти');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(fid)) throw new HttpsError('invalid-argument', 'Нет семьи');
   const fam = await db.collection('families').doc(fid).get();
   if (!fam.exists || !(fam.get('members') as string[] | undefined)?.includes(uid)) {
     throw new HttpsError('permission-denied', 'Не участник семьи');

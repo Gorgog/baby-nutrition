@@ -69,7 +69,7 @@ export async function sendToAll(
         sent++;
       } catch (e) {
         if (gone(e)) {
-          await store.deleteSubscription(fid, s.id);
+          await store.deleteSubscription(fid, s.id).catch((err) => console.warn(`удалить ${fid}/${s.id} не вышло`, err?.message));
           removed++;
         } else {
           failed++;
@@ -85,15 +85,31 @@ export async function processDueReminders(store: ReminderStore, sender: PushSend
   const due = await store.listDue(now);
   let sent = 0;
   let removed = 0;
+  const release = async (fid: string, attempts: number) => {
+    if (attempts >= MAX_ATTEMPTS) return;
+    try {
+      await store.release(fid);
+    } catch (e) {
+      console.warn(`release ${fid} не прошёл`, (e as Error)?.message);
+    }
+  };
+  // Каждая семья — отдельно: сбой на одной не мешает другим.
   for (const r of due) {
     const attempts = r.attempts + 1;
-    if (!(await store.claim(r.fid, now, attempts))) continue;
-    const subs = await store.subscriptions(r.fid);
-    const res = await sendToAll(store, sender, r.fid, subs, reminderPayload(appUrl));
-    sent += res.sent;
-    removed += res.removed;
-    // Ни один телефон не получил из-за сбоя (не из-за мёртвых подписок) — повторить через минуту, но не бесконечно.
-    if (res.sent === 0 && res.failed > 0 && attempts < MAX_ATTEMPTS) await store.release(r.fid);
+    let claimed = false;
+    try {
+      claimed = await store.claim(r.fid, now, attempts);
+      if (!claimed) continue;
+      const subs = await store.subscriptions(r.fid);
+      const res = await sendToAll(store, sender, r.fid, subs, reminderPayload(appUrl));
+      sent += res.sent;
+      removed += res.removed;
+      // Ни один телефон не получил из-за сбоя (не из-за мёртвых подписок) — повторить через минуту, но не бесконечно.
+      if (res.sent === 0 && res.failed > 0) await release(r.fid, attempts);
+    } catch (e) {
+      console.error(`напоминание ${r.fid}: сбой`, (e as Error)?.message);
+      if (claimed) await release(r.fid, attempts);
+    }
   }
   return { families: due.length, sent, removed };
 }
