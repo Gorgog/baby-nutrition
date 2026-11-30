@@ -1,0 +1,26 @@
+{
+  "name": "baby-nutrition",
+  "private": true,
+  "description": "PWA учёта кормлений малыша: две телефона, общие записи, офлайн, пуш-напоминание",
+  "workspaces": [
+    "app",
+    "functions"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w app",
+    "build": "npm run build -w app && npm run build -w functions",
+    "test": "npm run test -w app && npm run test -w functions",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-baby-nutrition \"vitest run --config vitest.rules.config.ts\"",
+    "typecheck": "npm run typecheck -w app && npm run typecheck -w functions",
+    "emulators": "firebase emulators:start --project demo-baby-nutrition",
+    "seed": "node scripts/seed-emulator.mjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-tools": "^15.37.0",
+    "prettier": "^3.6.0",
+    "typescript": "^6.0.2",
+    "vitest": "^5.1.2"
+  }
+}
