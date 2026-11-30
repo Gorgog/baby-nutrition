@@ -1,9 +1,82 @@
 rules_version = '2';
-// Красный коммит: всё закрыто — тесты правил (tests/rules.test.ts) должны падать на разрешающих случаях.
+// Доступ только у участников семьи (families/{fid}.members — два UID, пишет скрипт setup-family).
+// Самостоятельная регистрация в Auth выключена; ключи Firebase в публичном коде защищают только эти правила.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if false;
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isMember(fid) {
+      return signedIn()
+        && request.auth.uid in get(/databases/$(database)/documents/families/$(fid)).data.members;
+    }
+
+    function okNumber(v, max) {
+      return (v is int || v is float) && v >= 0 && v <= max;
+    }
+
+    function validEvent() {
+      let d = request.resource.data;
+      let common = d.startAt is timestamp && d.updatedAt is timestamp && d.createdBy is string;
+      return common && (
+        (d.type == 'feeding'
+          && d.keys().hasOnly(['type', 'startAt', 'endAt', 'ml', 'createdBy', 'updatedAt'])
+          && (d.endAt == null || d.endAt is timestamp)
+          && okNumber(d.ml, 2000))
+        || (d.type == 'medicine'
+          && d.keys().hasOnly(['type', 'startAt', 'name', 'amount', 'unit', 'createdBy', 'updatedAt'])
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+          && okNumber(d.amount, 1000)
+          && d.unit in ['капли', 'мл', 'шт.'])
+        || (d.type == 'diaper'
+          && d.keys().hasOnly(['type', 'startAt', 'kind', 'createdBy', 'updatedAt'])
+          && d.kind in ['poop', 'pee', 'both'])
+      );
+    }
+
+    match /families/{fid} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      // Клиент меняет только дату рождения; состав семьи — только скрипт с правами администратора.
+      allow update: if isMember(fid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['birthAt'])
+        && request.resource.data.birthAt is timestamp;
+      allow create, delete: if false;
+
+      match /events/{eid} {
+        allow read: if isMember(fid);
+        allow create: if isMember(fid) && validEvent() && request.resource.data.createdBy == request.auth.uid;
+        allow update: if isMember(fid) && validEvent() && request.resource.data.createdBy == resource.data.createdBy;
+        allow delete: if isMember(fid);
+      }
+
+      match /medicines/{mid} {
+        allow read, delete: if isMember(fid);
+        allow create, update: if isMember(fid)
+          && request.resource.data.keys().hasOnly(['name', 'usualAmount', 'unit', 'updatedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+          && okNumber(request.resource.data.usualAmount, 1000)
+          && request.resource.data.unit in ['капли', 'мл', 'шт.'];
+      }
+
+      match /subscriptions/{sid} {
+        allow read, delete: if isMember(fid) && resource.data.uid == request.auth.uid;
+        allow create: if isMember(fid) && request.resource.data.uid == request.auth.uid;
+        allow update: if isMember(fid) && resource.data.uid == request.auth.uid
+          && request.resource.data.uid == request.auth.uid;
+      }
+    }
+
+    // Одно напоминание на семью; отметку «отправлено» ставит только функция (Admin SDK).
+    match /reminders/{fid} {
+      allow read, delete: if isMember(fid);
+      allow create, update: if isMember(fid)
+        && request.resource.data.keys().hasOnly(['dueAt', 'sentAt', 'setBy'])
+        && request.resource.data.dueAt is timestamp
+        && request.resource.data.sentAt == null
+        && request.resource.data.setBy == request.auth.uid;
     }
   }
 }
