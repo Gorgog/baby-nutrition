@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { babyAge, plural } from './age';
+import { agePeriod, babyAge, plural } from './age';
 
 // Синтетические даты: рождение 7.11.2026 09:20 по местному времени.
 const birth = new Date(2026, 10, 7, 9, 20);
@@ -55,5 +55,16 @@ describe('plural', () => {
     [112, 'дней']
   ])('%i → %s', (n, word) => {
     expect(plural(n, day)).toBe(word);
+  });
+});
+
+describe('agePeriod', () => {
+  it.each([
+    [new Date(2026, 10, 30), 'Новорождённый'],
+    [new Date(2027, 5, 1), 'Грудной возраст'],
+    [new Date(2027, 10, 7, 9, 20), 'Старше года'],
+    [new Date(2029, 0, 1), 'Старше года']
+  ])('%s → %s', (now, label) => {
+    expect(agePeriod(babyAge(birth, now))).toBe(label);
   });
 });
