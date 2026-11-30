@@ -33,6 +33,9 @@ async function submit() {
     <h1 class="h">Кормления малыша</h1>
     <p class="sub">Общий дневник для двух телефонов. Войдите аккаунтом семьи.</p>
     <p v-if="session.noFamily" class="err" role="alert">Этот аккаунт не добавлен в семью. Попросите добавить его.</p>
+    <p v-else-if="session.loadError" class="err" role="alert">
+      Не удалось загрузить данные семьи. Проверьте сеть и войдите ещё раз.
+    </p>
     <form class="card" novalidate @submit.prevent="submit">
       <label for="email" class="label">Почта</label>
       <input id="email" v-model="email" type="email" autocomplete="username" inputmode="email" @input="error = ''" />

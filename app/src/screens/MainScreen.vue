@@ -72,7 +72,7 @@ const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })
       </template>
       <template v-else-if="lastFeeding">
         <span class="label">Последнее кормление</span>
-        <span class="big">{{ since === 'только что' ? 'только что' : `${since} назад` }}</span>
+        <span class="big">{{ since === 'только что' ? 'Только что' : `${since} назад` }}</span>
       </template>
       <template v-else>
         <span class="label">Последнее кормление</span>
