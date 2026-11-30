@@ -98,6 +98,48 @@ describe('processDueReminders', () => {
   });
 });
 
+describe('processDueReminders — сбои после отметки (ревью M5)', () => {
+  it('ошибка чтения подписок после отметки — отметку отпускает, чтобы повторить', async () => {
+    const st = store({
+      subscriptions: vi.fn(async () => {
+        throw new Error('firestore down');
+      })
+    });
+    await processDueReminders(st, okSender(), NOW, 'https://app.example/');
+    expect(st.calls).toEqual(['claim fam1', 'release fam1']);
+  });
+
+  it('сбой на одной семье не мешает другой', async () => {
+    const st = store({
+      listDue: vi.fn(async () => [
+        { fid: 'bad', dueAt: NOW, attempts: 0 },
+        { fid: 'good', dueAt: NOW, attempts: 0 }
+      ]),
+      subscriptions: vi.fn(async (fid: string) => {
+        if (fid === 'bad') throw new Error('boom');
+        return [sub('s1')];
+      })
+    });
+    const sender = okSender();
+    const r = await processDueReminders(st, sender, NOW, 'https://app.example/');
+    expect(sender.sent).toEqual(['s1']);
+    expect(r.sent).toBe(1);
+    expect(st.calls).toContain('release bad');
+  });
+
+  it('падение release не роняет обработку', async () => {
+    const st = store({
+      subscriptions: vi.fn(async () => {
+        throw new Error('down');
+      }),
+      release: vi.fn(async () => {
+        throw new Error('нет документа');
+      })
+    });
+    await expect(processDueReminders(st, okSender(), NOW, 'https://app.example/')).resolves.toMatchObject({ families: 1 });
+  });
+});
+
 describe('reminderPayload', () => {
   it('декларативный Web Push: web_push 8030 и ссылка в приложение', () => {
     const p = reminderPayload('https://app.example/');
