@@ -42,7 +42,9 @@ function startAdd() {
 
 const step = computed(() => (unit.value === 'мл' ? 0.5 : 1));
 const round = (v: number) => Math.round(v * 10) / 10;
-const name = computed(() => (adding.value ? newName.value.trim() : session.medicines.find((m) => m.id === pickedId.value)?.name ?? ''));
+const name = computed(() =>
+  adding.value ? newName.value.trim() : (session.medicines.find((m) => m.id === pickedId.value)?.name ?? '')
+);
 const canSave = computed(() => name.value.length > 0 && name.value.length <= 80 && amount.value > 0);
 const fmt = (n: number) => String(n).replace('.', ',');
 
@@ -97,7 +99,15 @@ function save() {
         <button type="button" class="round" aria-label="Больше" @click="amount = Math.min(1000, round(amount + step))">+</button>
       </div>
       <div class="units" role="group" aria-label="Единица">
-        <button v-for="u in UNITS" :key="u" type="button" class="unit" :class="{ on: unit === u }" :aria-pressed="unit === u" @click="unit = u">
+        <button
+          v-for="u in UNITS"
+          :key="u"
+          type="button"
+          class="unit"
+          :class="{ on: unit === u }"
+          :aria-pressed="unit === u"
+          @click="unit = u"
+        >
           {{ u }}
         </button>
       </div>

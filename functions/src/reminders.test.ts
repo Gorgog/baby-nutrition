@@ -3,7 +3,10 @@ import { processDueReminders, reminderPayload, type ReminderStore, type PushSend
 
 const NOW = new Date('2026-11-30T12:00:00Z');
 const sub = (id: string, uid = 'mom'): StoredSubscription => ({
-  id, uid, endpoint: `https://push.example/${id}`, keys: { p256dh: 'k', auth: 'a' }
+  id,
+  uid,
+  endpoint: `https://push.example/${id}`,
+  keys: { p256dh: 'k', auth: 'a' }
 });
 
 function store(over: Partial<ReminderStore> = {}): ReminderStore & { calls: string[] } {
@@ -11,17 +14,29 @@ function store(over: Partial<ReminderStore> = {}): ReminderStore & { calls: stri
   return {
     calls,
     listDue: vi.fn(async () => [{ fid: 'fam1', dueAt: new Date('2026-11-30T11:59:30Z'), attempts: 0 }]),
-    claim: vi.fn(async (fid) => { calls.push(`claim ${fid}`); return true; }),
-    release: vi.fn(async (fid) => { calls.push(`release ${fid}`); }),
+    claim: vi.fn(async (fid) => {
+      calls.push(`claim ${fid}`);
+      return true;
+    }),
+    release: vi.fn(async (fid) => {
+      calls.push(`release ${fid}`);
+    }),
     subscriptions: vi.fn(async () => [sub('s1'), sub('s2', 'dad')]),
-    deleteSubscription: vi.fn(async (fid, id) => { calls.push(`delete ${fid}/${id}`); }),
+    deleteSubscription: vi.fn(async (fid, id) => {
+      calls.push(`delete ${fid}/${id}`);
+    }),
     ...over
   };
 }
 
 const okSender = (): PushSender & { sent: string[] } => {
   const sent: string[] = [];
-  return { sent, send: vi.fn(async (s) => { sent.push(s.id); }) };
+  return {
+    sent,
+    send: vi.fn(async (s) => {
+      sent.push(s.id);
+    })
+  };
 };
 
 describe('processDueReminders', () => {
@@ -56,14 +71,22 @@ describe('processDueReminders', () => {
 
   it('сбой сети на всех телефонах — отпускает напоминание, чтобы повторить через минуту', async () => {
     const st = store();
-    const sender: PushSender = { send: vi.fn(async () => { throw Object.assign(new Error('timeout'), { statusCode: 503 }); }) };
+    const sender: PushSender = {
+      send: vi.fn(async () => {
+        throw Object.assign(new Error('timeout'), { statusCode: 503 });
+      })
+    };
     await processDueReminders(st, sender, NOW, 'https://app.example/');
     expect(st.calls).toEqual(['claim fam1', 'release fam1']);
   });
 
   it('после 5 неудачных попыток больше не повторяет', async () => {
     const st = store({ listDue: vi.fn(async () => [{ fid: 'fam1', dueAt: NOW, attempts: 4 }]) });
-    const sender: PushSender = { send: vi.fn(async () => { throw new Error('down'); }) };
+    const sender: PushSender = {
+      send: vi.fn(async () => {
+        throw new Error('down');
+      })
+    };
     await processDueReminders(st, sender, NOW, 'https://app.example/');
     expect(st.calls).toEqual(['claim fam1']);
   });

@@ -79,7 +79,12 @@ export const sendTestPush = onCall({ region: REGION, secrets: [VAPID_PRIVATE_KEY
   const mine = (await familySubscriptions(fid)).filter((s) => s.uid === uid);
   const payload = {
     web_push: 8030,
-    notification: { title: 'Тестовое уведомление', body: 'Уведомления на этом телефоне работают', navigate: APP_URL.value(), tag: 'test' }
+    notification: {
+      title: 'Тестовое уведомление',
+      body: 'Уведомления на этом телефоне работают',
+      navigate: APP_URL.value(),
+      tag: 'test'
+    }
   };
   const res = await sendToAll(store, sender(), fid, mine, payload);
   return { sent: res.sent };

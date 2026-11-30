@@ -5,7 +5,11 @@
   --pee-soft: #e3eef8;
   --ok: #2b7458;
   --danger: #a33a2a;
-  font-family: Manrope, system-ui, -apple-system, sans-serif;
+  font-family:
+    Manrope,
+    system-ui,
+    -apple-system,
+    sans-serif;
   color: var(--text);
   background: var(--bg);
   -webkit-tap-highlight-color: transparent;

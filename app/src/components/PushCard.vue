@@ -39,7 +39,9 @@ async function test() {
   msg.value = '';
   try {
     const r = await sendTestPush(fid());
-    msg.value = r.sent ? 'Отправлено — уведомление придёт через пару секунд' : 'Подписка не найдена — нажмите «Разрешить» ещё раз';
+    msg.value = r.sent
+      ? 'Отправлено — уведомление придёт через пару секунд'
+      : 'Подписка не найдена — нажмите «Разрешить» ещё раз';
   } catch {
     msg.value = 'Не отправилось — нет сети или сервер недоступен';
   } finally {
@@ -57,7 +59,9 @@ async function test() {
     <button v-if="state === 'default'" type="button" class="act" :disabled="busy" @click="enable">
       <Icon name="bell" :size="20" />Разрешить уведомления
     </button>
-    <button v-if="withTest && state === 'granted'" type="button" class="act" :disabled="busy" @click="test">Прислать тестовый пуш</button>
+    <button v-if="withTest && state === 'granted'" type="button" class="act" :disabled="busy" @click="test">
+      Прислать тестовый пуш
+    </button>
     <p v-if="msg" class="label" role="status">{{ msg }}</p>
     <p v-if="state === 'need-install'" class="label">
       В Safari: «Поделиться» → «На экран „Домой“», затем откройте приложение с иконки.

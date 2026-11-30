@@ -106,12 +106,16 @@ function remove() {
             <input id="ml-fix" v-model="typed" type="number" inputmode="numeric" min="0" max="2000" />
             <button type="submit" class="okb">OK</button>
           </form>
-          <button v-else type="button" class="num tabular" aria-label="Изменить, сколько выпил" @click="openEdit">{{ f.ml }} мл</button>
+          <button v-else type="button" class="num tabular" aria-label="Изменить, сколько выпил" @click="openEdit">
+            {{ f.ml }} мл
+          </button>
         </div>
         <hr />
         <TimeField v-model="start" label="Начало" />
         <TimeField v-model="end" label="Конец" />
-        <div class="dur"><span class="label">Длилось</span><b>{{ duration }}</b></div>
+        <div class="dur">
+          <span class="label">Длилось</span><b>{{ duration }}</b>
+        </div>
       </section>
 
       <section v-if="isLatest" class="rem">

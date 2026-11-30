@@ -20,7 +20,13 @@ const avgFeeds = computed(() =>
 );
 const max = computed(() => Math.max(1, ...week.value.map((d) => d.ml)));
 const bars = computed(() =>
-  week.value.map((d, i) => ({ key: d.date.toISOString(), day: i === 6 ? 'Сег.' : DAY[d.date.getDay()]!, ml: d.ml, h: Math.round((d.ml / max.value) * 140), today: i === 6 }))
+  week.value.map((d, i) => ({
+    key: d.date.toISOString(),
+    day: i === 6 ? 'Сег.' : DAY[d.date.getDay()]!,
+    ml: d.ml,
+    h: Math.round((d.ml / max.value) * 140),
+    today: i === 6
+  }))
 );
 const rows = computed(() =>
   [...week.value].reverse().map((d, i) => ({
@@ -48,8 +54,13 @@ async function exportCsv() {
     </header>
 
     <div class="two">
-      <div class="tile"><span class="v">{{ avgMl }} мл</span><span class="label">в среднем за день</span></div>
-      <div class="tile"><span class="v">{{ avgFeeds }}</span><span class="label">кормлений в день</span></div>
+      <div class="tile">
+        <span class="v">{{ avgMl }} мл</span><span class="label">в среднем за день</span>
+      </div>
+      <div class="tile">
+        <span class="v">{{ avgFeeds }}</span
+        ><span class="label">кормлений в день</span>
+      </div>
     </div>
 
     <section class="card">
@@ -66,16 +77,28 @@ async function exportCsv() {
 
     <table class="tbl">
       <thead>
-        <tr><th scope="col">День</th><th scope="col">Корм.</th><th scope="col">Мл</th><th scope="col">К / П</th><th scope="col">Лек.</th></tr>
+        <tr>
+          <th scope="col">День</th>
+          <th scope="col">Корм.</th>
+          <th scope="col">Мл</th>
+          <th scope="col">К / П</th>
+          <th scope="col">Лек.</th>
+        </tr>
       </thead>
       <tbody>
         <tr v-for="r in rows" :key="r.key">
-          <th scope="row">{{ r.day }}</th><td>{{ r.feedings }}</td><td>{{ r.ml }}</td><td>{{ r.poop }} / {{ r.pee }}</td><td>{{ r.medicines }}</td>
+          <th scope="row">{{ r.day }}</th>
+          <td>{{ r.feedings }}</td>
+          <td>{{ r.ml }}</td>
+          <td>{{ r.poop }} / {{ r.pee }}</td>
+          <td>{{ r.medicines }}</td>
         </tr>
       </tbody>
     </table>
 
-    <button type="button" class="link-btn" :disabled="busy" @click="exportCsv">{{ busy ? 'Готовлю файл…' : 'Выгрузить всё в файл (CSV)' }}</button>
+    <button type="button" class="link-btn" :disabled="busy" @click="exportCsv">
+      {{ busy ? 'Готовлю файл…' : 'Выгрузить всё в файл (CSV)' }}
+    </button>
     <BottomNav />
   </main>
 </template>

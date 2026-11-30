@@ -11,7 +11,12 @@ mkdirSync(out, { recursive: true });
 const APP = process.env.APP_URL ?? 'http://localhost:5173';
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ru-RU', timezoneId: 'Asia/Tbilisi' });
+const ctx = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  locale: 'ru-RU',
+  timezoneId: 'Asia/Tbilisi'
+});
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));

@@ -19,7 +19,9 @@ const ageChip = computed(() => {
   return `Малышу ${a.months} мес.`;
 });
 
-const since = computed(() => (lastFeeding.value?.endAt ? sinceText(now.value.getTime() - lastFeeding.value.endAt.getTime()) : ''));
+const since = computed(() =>
+  lastFeeding.value?.endAt ? sinceText(now.value.getTime() - lastFeeding.value.endAt.getTime()) : ''
+);
 
 const reminder = computed(() => {
   const r = session.reminder;
@@ -47,7 +49,8 @@ function row(e: DiaryEvent) {
       amount: `${e.ml} мл`,
       to: e.endAt ? `/feeding/${e.id}/done` : '/feeding'
     };
-  if (e.type === 'medicine') return { time: hhmm(e.startAt), what: e.name, amount: `${String(e.amount).replace('.', ',')} ${e.unit}`, to: '' };
+  if (e.type === 'medicine')
+    return { time: hhmm(e.startAt), what: e.name, amount: `${String(e.amount).replace('.', ',')} ${e.unit}`, to: '' };
   return { time: hhmm(e.startAt), what: `Подгузник · ${DIAPER[e.kind]}`, amount: '', to: '' };
 }
 const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })));
@@ -77,7 +80,9 @@ const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })
         <span class="big">ещё не было</span>
       </template>
       <div v-if="reminder && !runningFeeding" class="rem">
-        <span class="rem-line"><Icon name="bell" :size="18" /> Напомню в <b>{{ reminder.at }}</b> · {{ reminder.left }}</span>
+        <span class="rem-line"
+          ><Icon name="bell" :size="18" /> Напомню в <b>{{ reminder.at }}</b> · {{ reminder.left }}</span
+        >
         <div class="track"><div class="fill" :style="{ width: reminder.progress + '%' }"></div></div>
       </div>
     </section>

@@ -4,7 +4,12 @@ import type { DiaryEvent } from './types';
 
 const d = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m);
 const feed = (id: string, start: Date, end: Date | null, ml: number): DiaryEvent => ({
-  id, createdBy: 'u1', type: 'feeding', startAt: start, endAt: end, ml
+  id,
+  createdBy: 'u1',
+  type: 'feeding',
+  startAt: start,
+  endAt: end,
+  ml
 });
 
 const events: DiaryEvent[] = [

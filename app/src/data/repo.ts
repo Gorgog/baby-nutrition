@@ -111,7 +111,9 @@ export function updateFeeding(fid: string, id: string, patch: { ml?: number; sta
 }
 
 export function addMedicineEvent(fid: string, e: { name: string; amount: number; unit: MedicineUnit; at: Date }) {
-  fire(setDoc(newEventRef(fid), { type: 'medicine', startAt: ts(e.at), name: e.name, amount: e.amount, unit: e.unit, ...stamp() }));
+  fire(
+    setDoc(newEventRef(fid), { type: 'medicine', startAt: ts(e.at), name: e.name, amount: e.amount, unit: e.unit, ...stamp() })
+  );
 }
 
 export function addDiaper(fid: string, kind: DiaperKind, at: Date) {

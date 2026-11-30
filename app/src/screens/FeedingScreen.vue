@@ -20,7 +20,9 @@ onMounted(() => {
 
 const feeding = computed(() => runningFeeding.value);
 const ml = computed(() => feeding.value?.ml ?? 0);
-const elapsed = computed(() => (feeding.value ? stopwatch((now.value.getTime() - feeding.value.startAt.getTime()) / 1000) : '00:00'));
+const elapsed = computed(() =>
+  feeding.value ? stopwatch((now.value.getTime() - feeding.value.startAt.getTime()) / 1000) : '00:00'
+);
 
 function setMl(v: number) {
   if (!feeding.value) return;
@@ -87,7 +89,9 @@ watch(editing, (on) => on && setTimeout(() => document.getElementById('ml-input'
 
     <div class="spacer"></div>
     <p class="hint">Покушал снова через 15 минут — это уже новое кормление</p>
-    <button type="button" class="btn-primary" :disabled="!feeding" @click="finish"><Icon name="check" :size="24" />Закончить кормление</button>
+    <button type="button" class="btn-primary" :disabled="!feeding" @click="finish">
+      <Icon name="check" :size="24" />Закончить кормление
+    </button>
     <button type="button" class="link-btn cancel" @click="cancel">Отменить — запись не нужна</button>
     <p v-if="feeding" class="sr-only">Начато в {{ hhmm(feeding.startAt) }}</p>
   </main>

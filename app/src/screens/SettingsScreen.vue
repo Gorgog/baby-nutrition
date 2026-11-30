@@ -19,7 +19,11 @@ const bornText = computed(() => {
   const b = session.family?.birthAt;
   return b ? `${b.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}, ${hhmm(b)}` : 'не указана';
 });
-const themes = (Object.keys(THEMES) as ThemeId[]).map((id) => ({ id, label: THEMES[id].label, swatch: THEMES[id].vars['--accent'] }));
+const themes = (Object.keys(THEMES) as ThemeId[]).map((id) => ({
+  id,
+  label: THEMES[id].label,
+  swatch: THEMES[id].vars['--accent']
+}));
 const busy = ref(false);
 async function exportCsv() {
   busy.value = true;
@@ -66,11 +70,16 @@ async function out() {
     <section class="card">
       <span class="label">Уведомления на этом телефоне</span>
       <PushCard with-test />
-      <span class="label">В беззвучном режиме iPhone — только вибрация. Чтобы ночью не заглушало, добавьте приложение в разрешённые для режима «Сон».</span>
+      <span class="label"
+        >В беззвучном режиме iPhone — только вибрация. Чтобы ночью не заглушало, добавьте приложение в разрешённые для режима
+        «Сон».</span
+      >
     </section>
 
     <div class="links">
-      <button type="button" class="link-btn" :disabled="busy" @click="exportCsv">{{ busy ? 'Готовлю…' : 'Выгрузить записи (CSV)' }}</button>
+      <button type="button" class="link-btn" :disabled="busy" @click="exportCsv">
+        {{ busy ? 'Готовлю…' : 'Выгрузить записи (CSV)' }}
+      </button>
       <button type="button" class="link-btn quiet" @click="out">Выйти</button>
     </div>
     <BottomNav />

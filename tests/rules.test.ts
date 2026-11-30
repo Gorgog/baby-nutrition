@@ -2,12 +2,7 @@
 // Запуск: npm run test:rules (поднимает эмулятор Firestore, нужна Java). Данные — синтетика.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
-import {
-  assertFails,
-  assertSucceeds,
-  initializeTestEnvironment,
-  type RulesTestEnvironment
-} from '@firebase/rules-unit-testing';
+import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, Timestamp, updateDoc, where } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
@@ -28,10 +23,19 @@ beforeEach(async () => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'families', FID), { members: ['mom', 'dad'], birthAt: now, createdAt: now });
     await setDoc(doc(db, 'families', FID, 'events', 'e1'), {
-      type: 'feeding', startAt: now, endAt: null, ml: 20, createdBy: 'mom', updatedAt: now
+      type: 'feeding',
+      startAt: now,
+      endAt: null,
+      ml: 20,
+      createdBy: 'mom',
+      updatedAt: now
     });
     await setDoc(doc(db, 'families', FID, 'subscriptions', 'sMom'), {
-      uid: 'mom', endpoint: 'https://push.example/mom', keys: { p256dh: 'x', auth: 'y' }, device: 'iPhone', updatedAt: now
+      uid: 'mom',
+      endpoint: 'https://push.example/mom',
+      keys: { p256dh: 'x', auth: 'y' },
+      device: 'iPhone',
+      updatedAt: now
     });
   });
 });
@@ -76,15 +80,37 @@ describe('записи', () => {
     await assertFails(setDoc(doc(db, 'families', FID, 'events', 'b1'), { ...feeding('mom'), ml: -5 }));
     await assertFails(setDoc(doc(db, 'families', FID, 'events', 'b2'), { ...feeding('mom'), type: 'sleep' }));
     await assertFails(setDoc(doc(db, 'families', FID, 'events', 'b3'), { ...feeding('mom'), extra: 1 }));
-    await assertSucceeds(setDoc(doc(db, 'families', FID, 'events', 'm1'), {
-      type: 'medicine', startAt: now, name: 'Капли', amount: 3, unit: 'капли', createdBy: 'mom', updatedAt: now
-    }));
-    await assertFails(setDoc(doc(db, 'families', FID, 'events', 'm2'), {
-      type: 'medicine', startAt: now, name: 'Капли', amount: 3, unit: 'ложки', createdBy: 'mom', updatedAt: now
-    }));
-    await assertSucceeds(setDoc(doc(db, 'families', FID, 'events', 'd1'), {
-      type: 'diaper', startAt: now, kind: 'both', createdBy: 'mom', updatedAt: now
-    }));
+    await assertSucceeds(
+      setDoc(doc(db, 'families', FID, 'events', 'm1'), {
+        type: 'medicine',
+        startAt: now,
+        name: 'Капли',
+        amount: 3,
+        unit: 'капли',
+        createdBy: 'mom',
+        updatedAt: now
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, 'families', FID, 'events', 'm2'), {
+        type: 'medicine',
+        startAt: now,
+        name: 'Капли',
+        amount: 3,
+        unit: 'ложки',
+        createdBy: 'mom',
+        updatedAt: now
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(db, 'families', FID, 'events', 'd1'), {
+        type: 'diaper',
+        startAt: now,
+        kind: 'both',
+        createdBy: 'mom',
+        updatedAt: now
+      })
+    );
   });
 
   it('автора записи поменять нельзя', async () => {
@@ -95,9 +121,15 @@ describe('записи', () => {
 describe('подписки на пуш', () => {
   it('владелец пишет и читает свою подписку', async () => {
     const db = as('dad');
-    await assertSucceeds(setDoc(doc(db, 'families', FID, 'subscriptions', 'sDad'), {
-      uid: 'dad', endpoint: 'https://push.example/dad', keys: { p256dh: 'x', auth: 'y' }, device: 'Android', updatedAt: now
-    }));
+    await assertSucceeds(
+      setDoc(doc(db, 'families', FID, 'subscriptions', 'sDad'), {
+        uid: 'dad',
+        endpoint: 'https://push.example/dad',
+        keys: { p256dh: 'x', auth: 'y' },
+        device: 'Android',
+        updatedAt: now
+      })
+    );
     await assertSucceeds(getDoc(doc(db, 'families', FID, 'subscriptions', 'sDad')));
   });
 
@@ -105,9 +137,15 @@ describe('подписки на пуш', () => {
     const db = as('dad');
     await assertFails(getDoc(doc(db, 'families', FID, 'subscriptions', 'sMom')));
     await assertFails(updateDoc(doc(db, 'families', FID, 'subscriptions', 'sMom'), { endpoint: 'https://evil.example' }));
-    await assertFails(setDoc(doc(db, 'families', FID, 'subscriptions', 'fake'), {
-      uid: 'mom', endpoint: 'https://push.example/x', keys: { p256dh: 'x', auth: 'y' }, device: 'x', updatedAt: now
-    }));
+    await assertFails(
+      setDoc(doc(db, 'families', FID, 'subscriptions', 'fake'), {
+        uid: 'mom',
+        endpoint: 'https://push.example/x',
+        keys: { p256dh: 'x', auth: 'y' },
+        device: 'x',
+        updatedAt: now
+      })
+    );
   });
 });
 

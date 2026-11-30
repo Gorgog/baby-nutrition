@@ -8,7 +8,9 @@ import { now, session, week } from '../state/session';
 const birth = computed(() => session.family?.birthAt ?? null);
 const a = computed(() => (birth.value ? babyAge(birth.value, now.value) : null));
 const born = computed(() =>
-  birth.value ? `${birth.value.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })} в ${hhmm(birth.value)}` : ''
+  birth.value
+    ? `${birth.value.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })} в ${hhmm(birth.value)}`
+    : ''
 );
 const n = (v: number) => v.toLocaleString('ru-RU');
 const units = computed(() => {
@@ -18,7 +20,10 @@ const units = computed(() => {
     { v: n(x.days), l: plural(x.days, ['день', 'дня', 'дней']) },
     { v: n(x.totalHours), l: plural(x.totalHours, ['час', 'часа', 'часов']) },
     { v: x.weekDays ? `${x.weeks} и ${x.weekDays} дн.` : String(x.weeks), l: plural(x.weeks, ['неделя', 'недели', 'недель']) },
-    { v: x.monthDays ? `${x.months} и ${x.monthDays} дн.` : String(x.months), l: plural(x.months, ['месяц', 'месяца', 'месяцев']) },
+    {
+      v: x.monthDays ? `${x.months} и ${x.monthDays} дн.` : String(x.months),
+      l: plural(x.months, ['месяц', 'месяца', 'месяцев'])
+    },
     { v: String(x.years), l: plural(x.years, ['год', 'года', 'лет']) },
     { v: n(x.totalMinutes), l: plural(x.totalMinutes, ['минута', 'минуты', 'минут']) }
   ];
@@ -40,21 +45,32 @@ const avg = computed(() => {
       <section class="card">
         <span class="label">Родился {{ born }}</span>
         <span class="big">{{ a.days }} {{ plural(a.days, ['день', 'дня', 'дней']) }} {{ a.hours }} ч</span>
-        <span class="sub">{{ a.weeks }} {{ plural(a.weeks, ['неделя', 'недели', 'недель']) }} и {{ a.weekDays }} {{ plural(a.weekDays, ['день', 'дня', 'дней']) }}</span>
+        <span class="sub"
+          >{{ a.weeks }} {{ plural(a.weeks, ['неделя', 'недели', 'недель']) }} и {{ a.weekDays }}
+          {{ plural(a.weekDays, ['день', 'дня', 'дней']) }}</span
+        >
       </section>
       <div class="grid">
-        <div v-for="u in units" :key="u.l" class="tile"><span class="v tabular">{{ u.v }}</span><span class="label">{{ u.l }}</span></div>
+        <div v-for="u in units" :key="u.l" class="tile">
+          <span class="v tabular">{{ u.v }}</span
+          ><span class="label">{{ u.l }}</span>
+        </div>
       </div>
       <section class="card">
         <div class="per">
           <b>{{ a.neonatal ? 'Новорождённый' : 'Грудной возраст' }}</b>
           <span v-if="a.neonatal" class="label">день {{ a.dayOfLife }} из {{ NEONATAL_DAYS }}</span>
         </div>
-        <div v-if="a.neonatal" class="track"><div class="fill" :style="{ width: (a.dayOfLife / NEONATAL_DAYS) * 100 + '%' }"></div></div>
+        <div v-if="a.neonatal" class="track">
+          <div class="fill" :style="{ width: (a.dayOfLife / NEONATAL_DAYS) * 100 + '%' }"></div>
+        </div>
         <span class="label">
-          Период новорождённости — первые 28 дней жизни
-          (<a href="https://www.who.int/health-topics/newborn-health" target="_blank" rel="noopener">ВОЗ</a>). Дальше — грудной
-          возраст, до 1 года.
+          Период новорождённости — первые 28 дней жизни (<a
+            href="https://www.who.int/health-topics/newborn-health"
+            target="_blank"
+            rel="noopener"
+            >ВОЗ</a
+          >). Дальше — грудной возраст, до 1 года.
         </span>
       </section>
       <section v-if="avg" class="card">
