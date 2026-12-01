@@ -1,22 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { logOut } from './data/repo';
 import { reloadSession, session } from './state/session';
 
 // Экран входа не прячем на время загрузки данных: иначе он пересоздаётся и стирает почту и пароль (ревью M4).
 const route = useRoute();
-const retrying = ref(false);
 
-/** Подписки отклонены (токен, правила, сбой) — SDK их отключил; заново открыть их может только новая загрузка. */
-async function retry() {
-  retrying.value = true;
-  try {
-    await reloadSession();
-  } finally {
-    retrying.value = false;
-  }
-}
+/** Подписки отклонены (токен, правила, сбой) — SDK их отключил; заново открыть их может только новая загрузка.
+ *  Двойного нажатия не будет: загрузка сразу сбрасывает ошибку и прячет этот экран. */
+const retry = () => void reloadSession();
 </script>
 
 <template>
@@ -26,7 +18,7 @@ async function retry() {
   <main v-else-if="session.loadError && session.uid && session.verified" class="screen load-error">
     <div class="spacer"></div>
     <p class="err" role="alert">Не удалось загрузить данные. Проверьте сеть и попробуйте ещё раз.</p>
-    <button type="button" class="btn-primary" :disabled="retrying" @click="retry">Повторить</button>
+    <button type="button" class="btn-primary" @click="retry">Повторить</button>
     <button type="button" class="btn-secondary" @click="logOut()">Выйти</button>
     <div class="spacer"></div>
   </main>
