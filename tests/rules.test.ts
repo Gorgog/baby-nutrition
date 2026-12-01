@@ -159,12 +159,22 @@ describe('записи', () => {
     await env.withSecurityRulesDisabled((ctx) =>
       setDoc(doc(ctx.firestore(), 'users', 'mom', 'events', 'run'), { breastSec: 300, breastSince: ago(600) }, { merge: true })
     );
-    await assertFails(updateDoc(at('run'), { breastSec: 300 + 600 + 1800, breastSince: null, updatedAt: now }));
+    // Часы телефона спешат на 400 с: честный «Стоп» насчитывает больше, чем видит сервер, — проходит (3-й круг ревью M1).
+    await assertSucceeds(updateDoc(at('run'), { breastSec: 300 + 600 + 400, breastSince: null, endAt: null, updatedAt: now }));
+    await env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), 'users', 'mom', 'events', 'run'), { breastSec: 300, breastSince: ago(600) }, { merge: true })
+    );
+    // Меньше, чем уже накоплено, «Стоп» не пишет.
+    await assertFails(updateDoc(at('run'), { breastSec: 100, breastSince: null, updatedAt: now }));
     // «Стоп», а второй телефон уже поставил паузу — запись со старым снимком не проходит.
     await assertFails(updateDoc(at('paused'), { breastSec: 1500, breastSince: null, updatedAt: now }));
     // «Продолжить», а таймер уже идёт с другого телефона — не перезапускаем (отрезок другого телефона не теряется).
     await assertFails(updateDoc(at('run'), { breastSince: now, updatedAt: now }));
-    await assertSucceeds(updateDoc(at('paused'), { breastSince: ago(1), updatedAt: now }));
+    // «Засечь» из офлайн-очереди по чужому накопленному (телефон видел 0, на сервере 300) — нет (3-й круг ревью M2).
+    await assertFails(updateDoc(at('paused'), { breastSec: 0, breastSince: ago(1), endAt: null, updatedAt: now }));
+    await assertSucceeds(updateDoc(at('paused'), { breastSec: 300, breastSince: ago(1), endAt: null, updatedAt: now }));
+    // «Стоп» со второго телефона по уже законченному кормлению — нет: снять конец нельзя (3-й круг ревью M2).
+    await assertFails(updateDoc(at('done'), { breastSec: 1800, breastSince: null, endAt: null, updatedAt: now }));
     // Таймер не трогают — мл, вид бутылочки, конец: как раньше.
     await assertSucceeds(updateDoc(at('run'), { ml: 30, bottleKind: 'formula', updatedAt: now }));
     // Законченное кормление: минуты у груди правятся руками свободно.

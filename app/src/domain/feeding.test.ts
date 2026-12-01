@@ -38,14 +38,19 @@ describe('пауза и продолжение', () => {
   it('пауза переносит идущее время в накопленное и снимает таймер', () => {
     expect(pauseBreast(f({ breastSec: 60, breastSince: t(10, 5) }), t(10, 6))).toEqual({ breastSec: 120, breastSince: null });
   });
-  it('продолжение — таймер с этого момента, накопленное не трогает', () => {
-    expect(resumeBreast(t(10, 9))).toEqual({ breastSince: t(10, 9) });
+  it('продолжение — таймер с этого момента, накопленное передаёт как есть (база сверит его, 3-й круг ревью M2)', () => {
+    expect(resumeBreast(t(10, 9), 60)).toEqual({ breastSec: 60, breastSince: t(10, 9) });
   });
 });
 
 describe('breastIntent — нажатие по свежему состоянию записи с сервера (ревью M1)', () => {
   it('«Стоп»: идёт — пауза по серверному началу отрезка, не по снимку телефона', () => {
-    expect(breastIntent(f({ breastSec: 0, breastSince: t(10, 5) }), false, t(10, 10))).toEqual({ breastSec: 300, breastSince: null });
+    // endAt: null — «кормление идёт»: по уже законченной записи база такой «Стоп» отклонит (3-й круг ревью M2).
+    expect(breastIntent(f({ breastSec: 0, breastSince: t(10, 5) }), false, t(10, 10))).toEqual({
+      breastSec: 300,
+      breastSince: null,
+      endAt: null
+    });
   });
   it('«Стоп», а второй телефон уже поставил паузу — ничего не пишем (не 25 минут вместо 5)', () => {
     expect(breastIntent(f({ breastSec: 300, breastSince: null }), false, t(10, 30))).toBeNull();
@@ -54,7 +59,11 @@ describe('breastIntent — нажатие по свежему состоянию
     expect(breastIntent(f({ breastSec: 60, breastSince: t(10, 5) }), true, t(10, 6))).toBeNull();
   });
   it('«Засечь время» / «Продолжить» на паузе — таймер с этого момента', () => {
-    expect(breastIntent(f({ breastSec: 60, breastSince: null }), true, t(10, 9))).toEqual({ breastSince: t(10, 9) });
+    expect(breastIntent(f({ breastSec: 60, breastSince: null }), true, t(10, 9))).toEqual({
+      breastSec: 60,
+      breastSince: t(10, 9),
+      endAt: null
+    });
   });
   it('кормление уже закончено — таймер не трогаем', () => {
     expect(breastIntent(f({ endAt: t(10, 20) }), true, t(10, 30))).toBeNull();
