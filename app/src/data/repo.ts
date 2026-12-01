@@ -60,11 +60,19 @@ export const currentUid = () => auth.currentUser?.uid ?? '';
 // Регистрация открыта (BN-signup); письма Firebase — по-русски.
 auth.languageCode = 'ru';
 
-/** Новый аккаунт + письмо со ссылкой подтверждения почты. */
-export async function signUp(email: string, password: string) {
+/**
+ * Новый аккаунт + письмо со ссылкой подтверждения почты. Аккаунт уже создан, даже если письмо не ушло, —
+ * поэтому исход письма возвращаем, а не бросаем (экран «Подтвердите почту» скажет правду, ревью M3).
+ */
+export async function signUp(email: string, password: string): Promise<{ mailSent: boolean }> {
   const cred = await createUserWithEmailAndPassword(auth, email, password);
-  await sendEmailVerification(cred.user);
-  return cred;
+  try {
+    await sendEmailVerification(cred.user);
+    return { mailSent: true };
+  } catch (e) {
+    console.warn('Письмо подтверждения не ушло', e);
+    return { mailSent: false };
+  }
 }
 
 export async function resendVerification() {
@@ -72,6 +80,22 @@ export async function resendVerification() {
 }
 
 export const resetPassword = (email: string) => sendPasswordResetEmail(auth, email);
+
+/**
+ * Перед походом в Firestore — токен, где почта уже подтверждена. При старте SDK перечитывает аккаунт
+ * (emailVerified = true), но токен из кэша до часа несёт email_verified: false, и правила не пускают (ревью H1).
+ * Без сети обновить нельзя — тогда работаем с тем, что есть (офлайн-кэш Firestore).
+ */
+export async function ensureVerifiedToken() {
+  const u = auth.currentUser;
+  if (!u?.emailVerified) return;
+  try {
+    const t = await u.getIdTokenResult();
+    if (t.claims.email_verified !== true) await u.getIdToken(true);
+  } catch (e) {
+    console.warn('Токен не обновился (нет сети?)', e);
+  }
+}
 
 /**
  * Перечитать аккаунт с сервера после клика по ссылке в письме: reload обновляет emailVerified, а новый токен

@@ -12,6 +12,8 @@ export const session = reactive({
   email: '' as string,
   /** Почта подтверждена ссылкой из письма; до этого — только экран «Подтвердите почту» (правила тоже не пускают). */
   verified: false,
+  /** Письмо подтверждения после регистрации: ушло / не ушло / неизвестно (вошёл неподтверждённым). */
+  mailSent: null as boolean | null,
   family: null as repo.Family | null,
   /** Семью не удалось загрузить (нет сети при первом входе, отказ правил) — показать на экране входа. */
   loadError: '',
@@ -33,6 +35,31 @@ const stopAll = () => {
 /** Сколько ждать первый снимок записей, прежде чем показать экраны (офлайн с пустым кэшем). */
 const FIRST_SNAPSHOT_MS = 4000;
 
+/** Сколько ждать, пока сервер примет новую семью (связь пропала посреди — не висеть на «Загружаем…», ревью M2). */
+const CREATE_FAMILY_MS = 15000;
+
+/**
+ * Семьи нет — первый вход после регистрации: завести свою из одного (BN-signup). Второе устройство того же
+ * аккаунта могло успеть раньше — тогда запись отклонена, а семья уже есть (ревью M1).
+ */
+async function ownFamily(uid: string): Promise<repo.Family> {
+  try {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Сервер не ответил: семья не создана')), CREATE_FAMILY_MS);
+    });
+    try {
+      return await Promise.race([repo.createOwnFamily(uid), late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (e) {
+    const fam = await repo.findFamily(uid);
+    if (fam) return fam;
+    throw e;
+  }
+}
+
 /** Номер последнего load: устаревший вызов (быстрый выход и вход) не пишет в сессию. */
 let gen = 0;
 
@@ -51,14 +78,16 @@ async function load({ uid, email, verified }: Who) {
   // Пока не узнали семью и записи — «загрузка»: иначе маршруты и экраны решают по полусостоянию
   // (ревью H1: экран кормления видел пустой список и заводил второе кормление).
   session.ready = false;
+  if (uid !== session.uid) session.mailSent = null;
   Object.assign(session, { uid, email, verified, family: null, loadError: '', events: [], medicines: [], reminder: null });
   if (!uid || !verified) {
     session.ready = true;
     return;
   }
   try {
-    // Семьи нет — первый вход после регистрации: завести свою из одного (BN-signup).
-    const fam = (await repo.findFamily(uid)) ?? (await repo.createOwnFamily(uid));
+    await repo.ensureVerifiedToken();
+    if (my !== gen) return;
+    const fam = (await repo.findFamily(uid)) ?? (await ownFamily(uid));
     if (my !== gen) return;
     session.family = fam;
     const from = addDays(startOfDay(new Date()), -8);

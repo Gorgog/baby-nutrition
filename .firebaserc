@@ -1,8 +1,5 @@
 {
   "projects": {
-    "default": "demo-baby-nutrition",
-    "prod": "baby-nutrition-acabd"
-  },
-  "targets": {},
-  "etags": {}
+    "default": "demo-baby-nutrition"
+  }
 }

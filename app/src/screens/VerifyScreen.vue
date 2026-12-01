@@ -39,6 +39,7 @@ async function resend() {
   notice.value = '';
   try {
     await resendVerification();
+    session.mailSent = true;
     notice.value = 'Отправили ещё одно письмо.';
     startPause();
   } catch (e) {
@@ -54,9 +55,16 @@ async function resend() {
   <main class="screen verify">
     <div class="spacer"></div>
     <h1 class="h">Подтвердите почту</h1>
-    <p class="sub">
+    <p v-if="session.mailSent === false" class="err" role="alert">
+      Письмо на <b>{{ session.email }}</b> не ушло. Нажмите «Отправить письмо ещё раз».
+    </p>
+    <p v-else-if="session.mailSent" class="sub">
       Мы отправили письмо на <b>{{ session.email }}</b>. Откройте ссылку из письма, затем вернитесь сюда. Письма нет —
       проверьте папку «Спам».
+    </p>
+    <p v-else class="sub">
+      Почта <b>{{ session.email }}</b> ещё не подтверждена. Откройте ссылку из письма, которое пришло при регистрации,
+      или отправьте письмо ещё раз.
     </p>
     <p v-if="error" class="err" role="alert">{{ error }}</p>
     <p v-if="notice" class="ok" role="status">{{ notice }}</p>

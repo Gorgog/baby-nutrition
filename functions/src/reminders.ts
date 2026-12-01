@@ -31,6 +31,25 @@ export interface PushSender {
 }
 
 export const MAX_ATTEMPTS = 5;
+/** Больше телефонов одной семье за раз не шлём: регистрация открыта, подписки пишет клиент (ревью BN-signup H2). */
+export const MAX_SUBS_PER_FAMILY = 10;
+/** Напоминание старше суток — мусор или забытое: не берём, иначе оно встаёт первым в очередь (сортировка по dueAt). */
+export const STALE_MS = 24 * 3600_000;
+
+// Адреса браузерных пуш-сервисов: Apple (Safari/iOS), Google (Chrome/Android), Mozilla, Microsoft.
+// Функция ходит только туда — подписка с чужим адресом не заставит её стучаться на произвольный сервер.
+const PUSH_HOSTS = [/^web\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
+
+export function isPushServiceEndpoint(endpoint: string): boolean {
+  if (typeof endpoint !== 'string' || endpoint.length > 1024) return false;
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  return url.protocol === 'https:' && url.port === '' && PUSH_HOSTS.some((h) => h.test(url.hostname));
+}
 
 /** Декларативный Web Push (iOS 18.4+ показывает сам); тот же JSON разбирает sw.ts на Android. */
 export function reminderPayload(appUrl: string) {
@@ -51,7 +70,7 @@ const gone = (e: unknown) => {
   return code === 404 || code === 410;
 };
 
-/** Отправить на все подписки; мёртвые (404/410) удалить. */
+/** Отправить на подписки (не больше MAX_SUBS_PER_FAMILY); мёртвые (404/410) и с чужим адресом — удалить. */
 export async function sendToAll(
   store: Pick<ReminderStore, 'deleteSubscription'>,
   sender: PushSender,
@@ -62,14 +81,19 @@ export async function sendToAll(
   let sent = 0;
   let removed = 0;
   let failed = 0;
+  const drop = (s: StoredSubscription) =>
+    store.deleteSubscription(fid, s.id).catch((err) => console.warn(`удалить ${fid}/${s.id} не вышло`, err?.message));
+  const valid = subs.filter((s) => isPushServiceEndpoint(s.endpoint));
+  for (const s of subs) if (!valid.includes(s)) await drop(s);
+  removed += subs.length - valid.length;
   await Promise.all(
-    subs.map(async (s) => {
+    valid.slice(0, MAX_SUBS_PER_FAMILY).map(async (s) => {
       try {
         await sender.send(s, payload);
         sent++;
       } catch (e) {
         if (gone(e)) {
-          await store.deleteSubscription(fid, s.id).catch((err) => console.warn(`удалить ${fid}/${s.id} не вышло`, err?.message));
+          await drop(s);
           removed++;
         } else {
           failed++;
@@ -82,7 +106,7 @@ export async function sendToAll(
 }
 
 export async function processDueReminders(store: ReminderStore, sender: PushSender, now: Date, appUrl: string) {
-  const due = await store.listDue(now);
+  const due = (await store.listDue(now)).filter((r) => now.getTime() - r.dueAt.getTime() <= STALE_MS);
   let sent = 0;
   let removed = 0;
   const release = async (fid: string, attempts: number) => {
