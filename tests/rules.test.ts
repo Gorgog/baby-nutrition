@@ -1,9 +1,22 @@
-// Правила Firestore на эмуляторе: доступ только у двух участников семьи.
+// Правила Firestore на эмуляторе: доступ только у подтвердивших почту участников семьи; свою семью из одного
+// подтверждённый аккаунт создаёт сам (открытая регистрация, BN-signup).
 // Запуск: npm run test:rules (поднимает эмулятор Firestore, нужна Java). Данные — синтетика.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, Timestamp, updateDoc, where } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where
+} from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
 const FID = 'fam1';
@@ -40,7 +53,11 @@ beforeEach(async () => {
   });
 });
 
-const as = (uid: string | null) => (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).firestore();
+// По умолчанию — подтвердивший почту аккаунт; unverified — только что зарегистрированный, ссылку ещё не открыл.
+const as = (uid: string | null) =>
+  (uid ? env.authenticatedContext(uid, { email_verified: true }) : env.unauthenticatedContext()).firestore();
+const unverified = (uid: string) => env.authenticatedContext(uid, { email_verified: false }).firestore();
+const ownFamily = (uid: string) => ({ members: [uid], birthAt: null, createdAt: serverTimestamp() });
 const feeding = (by: string) => ({ type: 'feeding', startAt: now, endAt: null, ml: 0, createdBy: by, updatedAt: now });
 
 describe('семья', () => {
@@ -58,6 +75,48 @@ describe('семья', () => {
     await assertSucceeds(updateDoc(doc(as('mom'), 'families', FID), { birthAt: now }));
     await assertFails(updateDoc(doc(as('mom'), 'families', FID), { members: ['mom', 'dad', 'stranger'] }));
     await assertFails(setDoc(doc(as('stranger'), 'families', 'fam2'), { members: ['stranger'], birthAt: now, createdAt: now }));
+  });
+});
+
+describe('своя семья при регистрации', () => {
+  it('подтверждённый создаёт семью из одного под своим id и читает её', async () => {
+    await assertSucceeds(setDoc(doc(as('solo'), 'families', 'solo'), ownFamily('solo')));
+    await assertSucceeds(getDoc(doc(as('solo'), 'families', 'solo')));
+    await assertSucceeds(setDoc(doc(as('solo'), 'families', 'solo', 'events', 'f1'), feeding('solo')));
+  });
+
+  it('нельзя: чужой id, лишний участник, лишние поля, своя дата создания', async () => {
+    await assertFails(setDoc(doc(as('solo'), 'families', 'other'), ownFamily('solo')));
+    await assertFails(setDoc(doc(as('solo'), 'families', 'solo'), { ...ownFamily('solo'), members: ['solo', 'mom'] }));
+    await assertFails(setDoc(doc(as('solo'), 'families', 'solo'), { ...ownFamily('solo'), birthAt: now }));
+    await assertFails(setDoc(doc(as('solo'), 'families', 'solo'), { ...ownFamily('solo'), extra: 1 }));
+    await assertFails(setDoc(doc(as('solo'), 'families', 'solo'), { ...ownFamily('solo'), createdAt: now }));
+  });
+
+  it('чужую существующую семью не перезаписать своей', async () => {
+    await env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), 'families', 'mom2'), { members: ['mom2'], birthAt: now, createdAt: now })
+    );
+    await assertFails(setDoc(doc(as('mom2'), 'families', 'mom2'), ownFamily('mom2')));
+  });
+
+  it('удалить семью нельзя', async () => {
+    await assertFails(deleteDoc(doc(as('mom'), 'families', FID)));
+  });
+});
+
+describe('без подтверждения почты', () => {
+  it('не создаёт семью', async () => {
+    await assertFails(setDoc(doc(unverified('solo'), 'families', 'solo'), ownFamily('solo')));
+  });
+
+  it('участник с неподтверждённой почтой не читает и не пишет данные семьи', async () => {
+    const db = unverified('mom');
+    await assertFails(getDoc(doc(db, 'families', FID)));
+    await assertFails(getDocs(query(collection(db, 'families'), where('members', 'array-contains', 'mom'))));
+    await assertFails(getDoc(doc(db, 'families', FID, 'events', 'e1')));
+    await assertFails(setDoc(doc(db, 'families', FID, 'events', 'e9'), feeding('mom')));
+    await assertFails(setDoc(doc(db, 'reminders', FID), { dueAt: now, sentAt: null, setBy: 'mom' }));
   });
 });
 
