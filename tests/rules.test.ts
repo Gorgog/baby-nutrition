@@ -143,6 +143,35 @@ describe('записи', () => {
     await assertSucceeds(setDoc(at('g3'), feeding()));
   });
 
+  it('таймер груди: устаревший снимок второго телефона база отклоняет (ревью BN-feeding, 2-й круг)', async () => {
+    const ago = (sec: number) => Timestamp.fromMillis(Date.now() - sec * 1000);
+    const at = (id: string) => doc(as('mom'), 'users', 'mom', 'events', id);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const base = { type: 'feeding', startAt: ago(3600), endAt: null, ml: 0, bottleKind: 'milk', updatedAt: now };
+      await setDoc(doc(db, 'users', 'mom', 'events', 'run'), { ...base, breastSec: 300, breastSince: ago(600) });
+      await setDoc(doc(db, 'users', 'mom', 'events', 'paused'), { ...base, breastSec: 300, breastSince: null });
+      await setDoc(doc(db, 'users', 'mom', 'events', 'done'), { ...base, endAt: ago(60), breastSec: 300, breastSince: null });
+    });
+    // «Стоп» по свежему снимку: 300 + 600 с — да; насчитать лишние полчаса — нет.
+    await assertSucceeds(updateDoc(at('run'), { breastSec: 900, breastSince: null, updatedAt: now }));
+    await env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), 'users', 'mom', 'events', 'run'), { breastSec: 300, breastSince: ago(600) }, { merge: true })
+    );
+    await assertFails(updateDoc(at('run'), { breastSec: 300 + 600 + 1800, breastSince: null, updatedAt: now }));
+    // «Стоп», а второй телефон уже поставил паузу — запись со старым снимком не проходит.
+    await assertFails(updateDoc(at('paused'), { breastSec: 1500, breastSince: null, updatedAt: now }));
+    // «Продолжить», а таймер уже идёт с другого телефона — не перезапускаем (отрезок другого телефона не теряется).
+    await assertFails(updateDoc(at('run'), { breastSince: now, updatedAt: now }));
+    await assertSucceeds(updateDoc(at('paused'), { breastSince: ago(1), updatedAt: now }));
+    // Таймер не трогают — мл, вид бутылочки, конец: как раньше.
+    await assertSucceeds(updateDoc(at('run'), { ml: 30, bottleKind: 'formula', updatedAt: now }));
+    // Законченное кормление: минуты у груди правятся руками свободно.
+    await assertSucceeds(updateDoc(at('done'), { breastSec: 720, breastSince: null, updatedAt: now }));
+    // Конец кормления — отдельной записью после паузы; конец по идущему таймеру тоже проходит (счёт до конца).
+    await assertSucceeds(updateDoc(at('run'), { endAt: now, updatedAt: now }));
+  });
+
   it('кривые записи отклоняются', async () => {
     const at = (id: string) => doc(as('mom'), 'users', 'mom', 'events', id);
     await assertFails(setDoc(at('b1'), { ...feeding(), ml: -5 }));

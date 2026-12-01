@@ -455,6 +455,29 @@ await check('F6 набранные, но не подтверждённые мл 
   await p.context().close();
 });
 
+await check('F7 случайно засекли грудь — меньше минуты исправляется на 0; «Сохранить» не теряет набранное (проверка правок N3)', async () => {
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.getByRole('link', { name: /Начать кормление/ }).click();
+  await p.getByRole('radio', { name: 'Грудь' }).click();
+  await p.getByRole('button', { name: 'Засечь время' }).click();
+  await p.waitForTimeout(3000);
+  await p.getByRole('button', { name: /Закончить кормление/ }).click();
+  await p.getByText('Кормление записано').waitFor();
+  const url = p.url();
+  await p.getByRole('button', { name: 'Изменить, сколько минут у груди' }).click();
+  await p.getByLabel('Сколько минут у груди').fill('0');
+  await p.getByRole('button', { name: 'OK' }).click();
+  await p.getByRole('button', { name: 'Изменить, сколько минут у груди' }).getByText('0 мин').waitFor({ timeout: 5000 });
+  await p.getByRole('button', { name: 'Изменить, сколько выпил' }).click();
+  await p.getByLabel('Сколько выпил, мл').fill('40');
+  await p.getByRole('button', { name: /Сохранить/ }).click();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.goto(url.replace('?new=1', ''));
+  await p.getByRole('button', { name: 'Изменить, сколько выпил' }).getByText('40 мл').waitFor({ timeout: 5000 });
+  await p.context().close();
+});
+
 await browser.close();
 seed();
 console.log(results.join('\n'));
