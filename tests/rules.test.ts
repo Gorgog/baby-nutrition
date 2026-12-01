@@ -93,7 +93,7 @@ describe('своя семья при регистрации', () => {
     await assertFails(setDoc(doc(as('solo'), 'families', 'solo'), { ...ownFamily('solo'), createdAt: now }));
   });
 
-  it('чужую существующую семью не перезаписать своей', async () => {
+  it('уже существующую семью не перезаписать заново (повторное создание)', async () => {
     await env.withSecurityRulesDisabled((ctx) =>
       setDoc(doc(ctx.firestore(), 'families', 'mom2'), { members: ['mom2'], birthAt: now, createdAt: now })
     );
@@ -183,7 +183,7 @@ describe('подписки на пуш', () => {
     await assertSucceeds(
       setDoc(doc(db, 'families', FID, 'subscriptions', 'sDad'), {
         uid: 'dad',
-        endpoint: 'https://push.example/dad',
+        endpoint: 'https://fcm.googleapis.com/fcm/send/dad',
         keys: { p256dh: 'x', auth: 'y' },
         device: 'Android',
         updatedAt: now
@@ -199,7 +199,7 @@ describe('подписки на пуш', () => {
     await assertFails(
       setDoc(doc(db, 'families', FID, 'subscriptions', 'fake'), {
         uid: 'mom',
-        endpoint: 'https://push.example/x',
+        endpoint: 'https://fcm.googleapis.com/fcm/send/x',
         keys: { p256dh: 'x', auth: 'y' },
         device: 'x',
         updatedAt: now
@@ -211,7 +211,9 @@ describe('подписки на пуш', () => {
 describe('напоминание', () => {
   it('участник ставит и снимает напоминание своей семьи', async () => {
     const db = as('mom');
-    await assertSucceeds(setDoc(doc(db, 'reminders', FID), { dueAt: now, sentAt: null, setBy: 'mom' }));
+    // Срок — от настоящего «сейчас»: правила не берут напоминания из далёкого прошлого (ревью BN-signup H2).
+    const soon = Timestamp.fromMillis(Date.now() + 2 * 3600_000);
+    await assertSucceeds(setDoc(doc(db, 'reminders', FID), { dueAt: soon, sentAt: null, setBy: 'mom' }));
     await assertSucceeds(getDoc(doc(as('dad'), 'reminders', FID)));
     await assertSucceeds(deleteDoc(doc(db, 'reminders', FID)));
   });
@@ -219,5 +221,44 @@ describe('напоминание', () => {
   it('клиент не помечает напоминание отправленным и не пишет чужой семье', async () => {
     await assertFails(setDoc(doc(as('mom'), 'reminders', FID), { dueAt: now, sentAt: now, setBy: 'mom' }));
     await assertFails(setDoc(doc(as('stranger'), 'reminders', FID), { dueAt: now, sentAt: null, setBy: 'stranger' }));
+  });
+});
+
+describe('открытая регистрация: подписки и напоминания не принимают мусор (ревью BN-signup H2)', () => {
+  const good = (uid: string) => ({
+    uid,
+    endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
+    keys: { p256dh: 'BPk', auth: 'aa' },
+    device: 'Android',
+    updatedAt: now
+  });
+
+  it('подписка на пуш-сервис — можно', async () => {
+    await assertSucceeds(setDoc(doc(as('dad'), 'families', FID, 'subscriptions', 'ok1'), good('dad')));
+    await assertSucceeds(
+      setDoc(doc(as('dad'), 'families', FID, 'subscriptions', 'ok2'), { ...good('dad'), endpoint: 'https://web.push.apple.com/QGx' })
+    );
+  });
+
+  it('чужой адрес, http, лишнее поле, без ключей — нельзя', async () => {
+    const db = as('dad');
+    const at = (id: string) => doc(db, 'families', FID, 'subscriptions', id);
+    await assertFails(setDoc(at('b1'), { ...good('dad'), endpoint: 'https://slow.attacker.example:8443/any/path' }));
+    await assertFails(setDoc(at('b2'), { ...good('dad'), endpoint: 'http://fcm.googleapis.com/fcm/send/abc' }));
+    await assertFails(setDoc(at('b3'), { ...good('dad'), endpoint: 'https://fcm.googleapis.com.attacker.example/x' }));
+    await assertFails(setDoc(at('b4'), { ...good('dad'), junk: 'x'.repeat(1000) }));
+    await assertFails(setDoc(at('b5'), { uid: 'dad', endpoint: good('dad').endpoint, device: 'x', updatedAt: now }));
+    await assertFails(setDoc(at('b6'), { ...good('dad'), keys: { p256dh: 'BPk', auth: 'aa', extra: 'x' } }));
+  });
+
+  it('напоминание в далёком прошлом или будущем — нельзя', async () => {
+    const db = as('mom');
+    const old = Timestamp.fromDate(new Date(2000, 0, 1));
+    const far = Timestamp.fromMillis(Date.now() + 10 * 24 * 3600_000);
+    await assertFails(setDoc(doc(db, 'reminders', FID), { dueAt: old, sentAt: null, setBy: 'mom' }));
+    await assertFails(setDoc(doc(db, 'reminders', FID), { dueAt: far, sentAt: null, setBy: 'mom' }));
+    await assertSucceeds(
+      setDoc(doc(db, 'reminders', FID), { dueAt: Timestamp.fromMillis(Date.now() + 3 * 3600_000), sentAt: null, setBy: 'mom' })
+    );
   });
 });

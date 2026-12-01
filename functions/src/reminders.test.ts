@@ -1,11 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { processDueReminders, reminderPayload, type ReminderStore, type PushSender, type StoredSubscription } from './reminders';
+import {
+  isPushServiceEndpoint,
+  MAX_SUBS_PER_FAMILY,
+  processDueReminders,
+  reminderPayload,
+  sendToAll,
+  type ReminderStore,
+  type PushSender,
+  type StoredSubscription
+} from './reminders';
 
 const NOW = new Date('2026-11-30T12:00:00Z');
 const sub = (id: string, uid = 'mom'): StoredSubscription => ({
   id,
   uid,
-  endpoint: `https://push.example/${id}`,
+  endpoint: `https://fcm.googleapis.com/fcm/send/${id}`,
   keys: { p256dh: 'k', auth: 'a' }
 });
 
@@ -146,5 +155,44 @@ describe('reminderPayload', () => {
     expect(p.web_push).toBe(8030);
     expect(p.notification.navigate).toBe('https://app.example/');
     expect(p.notification.title).toBe('Пора кормить');
+  });
+});
+
+describe('открытая регистрация: функция шлёт только в пуш-сервисы (ревью BN-signup H2)', () => {
+  it('адрес пуш-сервиса — да; чужой сервер, http, мусор — нет', () => {
+    expect(isPushServiceEndpoint('https://web.push.apple.com/QGx1')).toBe(true);
+    expect(isPushServiceEndpoint('https://fcm.googleapis.com/fcm/send/abc')).toBe(true);
+    expect(isPushServiceEndpoint('https://updates.push.services.mozilla.com/wpush/v2/x')).toBe(true);
+    expect(isPushServiceEndpoint('https://wns2-par02p.notify.windows.com/w/?token=x')).toBe(true);
+    expect(isPushServiceEndpoint('https://slow.attacker.example:8443/any/path')).toBe(false);
+    expect(isPushServiceEndpoint('https://fcm.googleapis.com.attacker.example/x')).toBe(false);
+    expect(isPushServiceEndpoint('http://fcm.googleapis.com/fcm/send/abc')).toBe(false);
+    expect(isPushServiceEndpoint('not a url')).toBe(false);
+    expect(isPushServiceEndpoint(undefined as unknown as string)).toBe(false);
+  });
+
+  it('подписку на чужой адрес не трогает сетью и удаляет', async () => {
+    const st = store();
+    const sender = okSender();
+    const bad = { ...sub('evil'), endpoint: 'https://slow.attacker.example:8443/any' };
+    const res = await sendToAll(st, sender, 'fam1', [sub('s1'), bad], reminderPayload('https://app/'));
+    expect(sender.sent).toEqual(['s1']);
+    expect(st.calls).toContain('delete fam1/evil');
+    expect(res.sent).toBe(1);
+  });
+
+  it(`не больше ${MAX_SUBS_PER_FAMILY} телефонов на семью за раз`, async () => {
+    const sender = okSender();
+    const many = Array.from({ length: 50 }, (_, i) => sub(`s${i}`));
+    await sendToAll(store(), sender, 'fam1', many, reminderPayload('https://app/'));
+    expect(sender.sent.length).toBe(MAX_SUBS_PER_FAMILY);
+  });
+
+  it('напоминание старше суток не берёт и не шлёт — оно не встаёт первым в очередь', async () => {
+    const st = store({ listDue: vi.fn(async () => [{ fid: 'old', dueAt: new Date('2000-01-01T00:00:00Z'), attempts: 0 }]) });
+    const sender = okSender();
+    await processDueReminders(st, sender, NOW, 'https://app/');
+    expect(st.claim).not.toHaveBeenCalled();
+    expect(sender.sent).toEqual([]);
   });
 });

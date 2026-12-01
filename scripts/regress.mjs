@@ -212,6 +212,27 @@ await check('S2 вход неподтверждённым — только эк�
   await dropUser(email);
 });
 
+await check('S4 подтвердил почту, приложение перезапустилось — пускает, а не «Не удалось загрузить» (ревью H1)', async () => {
+  const email = 'reload-after-verify@example.test';
+  await dropUser(email);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
+  const p = await ctx.newPage();
+  await p.goto(APP + '/login');
+  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
+  await p.getByLabel('Почта').fill(email);
+  await p.getByLabel('Пароль').fill('test-pass-1');
+  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
+  await p.getByRole('heading', { name: 'Подтвердите почту' }).waitFor();
+  const u = await getAuth().getUserByEmail(email);
+  await getAuth().updateUser(u.uid, { emailVerified: true });
+  // Человек открыл ссылку в Почте, PWA выгрузилась и стартует заново — кнопку «Я подтвердил(а)» не нажимал.
+  await p.reload();
+  await p.waitForURL('**/welcome', { timeout: 10000 });
+  expect((await db.doc(`families/${u.uid}`).get()).exists, 'семья не создана');
+  await ctx.close();
+  await dropUser(email);
+});
+
 await check('S3 занятая почта и «Забыли пароль?» — понятные ответы', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
   const p = await ctx.newPage();
