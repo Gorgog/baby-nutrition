@@ -9,8 +9,10 @@ import type { DiaryEvent, Medicine } from '../domain/types';
 export const session = reactive({
   ready: false,
   uid: '' as string,
+  email: '' as string,
+  /** Почта подтверждена ссылкой из письма; до этого — только экран «Подтвердите почту» (правила тоже не пускают). */
+  verified: false,
   family: null as repo.Family | null,
-  noFamily: false,
   /** Семью не удалось загрузить (нет сети при первом входе, отказ правил) — показать на экране входа. */
   loadError: '',
   events: [] as DiaryEvent[],
@@ -34,24 +36,30 @@ const FIRST_SNAPSHOT_MS = 4000;
 /** Номер последнего load: устаревший вызов (быстрый выход и вход) не пишет в сессию. */
 let gen = 0;
 
-async function load(uid: string) {
+interface Who {
+  uid: string;
+  email: string;
+  verified: boolean;
+}
+const nobody: Who = { uid: '', email: '', verified: false };
+const who = (u: { uid: string; email: string | null; emailVerified: boolean } | null): Who =>
+  u ? { uid: u.uid, email: u.email ?? '', verified: u.emailVerified } : nobody;
+
+async function load({ uid, email, verified }: Who) {
   const my = ++gen;
   stopAll();
   // Пока не узнали семью и записи — «загрузка»: иначе маршруты и экраны решают по полусостоянию
   // (ревью H1: экран кормления видел пустой список и заводил второе кормление).
   session.ready = false;
-  Object.assign(session, { uid, family: null, noFamily: false, loadError: '', events: [], medicines: [], reminder: null });
-  if (!uid) {
+  Object.assign(session, { uid, email, verified, family: null, loadError: '', events: [], medicines: [], reminder: null });
+  if (!uid || !verified) {
     session.ready = true;
     return;
   }
   try {
-    const fam = await repo.findFamily(uid);
+    // Семьи нет — первый вход после регистрации: завести свою из одного (BN-signup).
+    const fam = (await repo.findFamily(uid)) ?? (await repo.createOwnFamily(uid));
     if (my !== gen) return;
-    if (!fam) {
-      session.noFamily = true;
-      return;
-    }
     session.family = fam;
     const from = addDays(startOfDay(new Date()), -8);
     let firstEvents: () => void = () => undefined;
@@ -75,12 +83,19 @@ async function load(uid: string) {
 }
 
 export function startSession() {
-  repo.onUser((user) => void load(user?.uid ?? ''));
+  repo.onUser((user) => void load(who(user)));
 }
 
 /** Повторный вход тем же аккаунтом не меняет пользователя — перечитать семью вручную (ревью M4). */
 export function reloadSession() {
-  return load(session.uid);
+  return load({ uid: session.uid, email: session.email, verified: session.verified });
+}
+
+/** «Я подтвердил(а)»: перечитать аккаунт с сервера; подтверждён — загрузить семью. Возвращает, подтверждён ли. */
+export async function confirmVerified(): Promise<boolean> {
+  const u = await repo.refreshUser();
+  if (u?.emailVerified) await load(who(u));
+  return !!u?.emailVerified;
 }
 
 export const fid = () => session.family?.id ?? '';

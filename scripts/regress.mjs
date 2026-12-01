@@ -1,4 +1,4 @@
-// Регрессия по находкам ревью BN-v1 — браузер против эмуляторов (синтетика), без скринов.
+// Регрессия по находкам ревью BN-v1 и регистрации BN-signup — браузер против эмуляторов (синтетика), без скринов.
 // Нужны: npm run emulators, npm run dev (:5173). Сценарий сам пересеивает данные (scripts/seed-emulator.mjs).
 // usage: node scripts/regress.mjs   → «ok N из N» или список упавших, код выхода 1.
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
@@ -152,22 +152,81 @@ await check('M3 начало кормления снимает напомина�
   await p.context().close();
 });
 
-// M4: аккаунт без семьи → семью добавили → повторный «Войти» пускает без перезагрузки.
-await check('M4 повторный вход после «не добавлен в семью»', async () => {
+// Регистрация открыта (BN-signup): новый аккаунт сам получает семью из одного после подтверждения почты.
+async function dropUser(email) {
   try {
-    await getAuth().deleteUser('solo');
+    const u = await getAuth().getUserByEmail(email);
+    await getAuth().deleteUser(u.uid);
+    await db.doc(`families/${u.uid}`).delete();
   } catch {
     /* не было */
   }
-  await getAuth().createUser({ uid: 'solo', email: 'solo@example.test', password: 'test-pass-1' });
-  const p = await page('solo@example.test');
-  await p.getByText('не добавлен в семью').waitFor();
-  await db.doc(`families/${FID}`).update({ members: ['mom', 'dad', 'solo'] });
+}
+
+await check('S1 регистрация → «Подтвердите почту» → подтвердил → первый запуск, своя семья', async () => {
+  const email = 'new-parent@example.test';
+  await dropUser(email);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
+  const p = await ctx.newPage();
+  await p.goto(APP + '/login');
+  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
+  await p.getByLabel('Почта').fill(email);
+  await p.getByLabel('Пароль').fill('test-pass-1');
+  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
+  await p.getByRole('heading', { name: 'Подтвердите почту' }).waitFor();
+  expect(await p.getByText(email).isVisible(), 'на экране нет почты');
+  const u = await getAuth().getUserByEmail(email);
+  expect(!(await db.doc(`families/${u.uid}`).get()).exists, 'семья создана до подтверждения');
+  // Не подтвердил — не пускает.
+  await p.getByRole('button', { name: 'Я подтвердил(а)' }).click();
+  await p.getByText('ещё не подтверждена').waitFor();
+  await p.goto(APP + '/');
+  await p.getByRole('heading', { name: 'Подтвердите почту' }).waitFor();
+  // Ссылка из письма открыта (эмулятор: ставим флаг администратором).
+  await getAuth().updateUser(u.uid, { emailVerified: true });
+  await p.getByRole('button', { name: 'Я подтвердил(а)' }).click();
+  await p.waitForURL('**/welcome', { timeout: 10000 });
+  const fam = await db.doc(`families/${u.uid}`).get();
+  expect(fam.exists && JSON.stringify(fam.get('members')) === JSON.stringify([u.uid]), 'нет своей семьи из одного');
+  await ctx.close();
+  await dropUser(email);
+});
+
+await check('S2 вход неподтверждённым — только экран подтверждения; повторный вход подтверждённым — первый запуск', async () => {
+  const email = 'unverified@example.test';
+  await dropUser(email);
+  await getAuth().createUser({ email, password: 'test-pass-1' });
+  const p = await page(email);
+  await p.getByRole('heading', { name: 'Подтвердите почту' }).waitFor();
+  await p.getByRole('button', { name: /Выйти/ }).click();
+  await p.waitForURL('**/login');
+  const u = await getAuth().getUserByEmail(email);
+  await getAuth().updateUser(u.uid, { emailVerified: true });
+  await p.getByLabel('Почта').fill(email);
+  await p.getByLabel('Пароль').fill('test-pass-1');
   await p.getByRole('button', { name: 'Войти' }).click();
-  await p.waitForTimeout(2500);
-  expect(new URL(p.url()).pathname !== '/login', 'остались на /login');
+  // Новый аккаунт без даты рождения — первый запуск (своя семья создана при входе).
+  await p.waitForURL('**/welcome', { timeout: 10000 });
+  expect((await db.doc(`families/${u.uid}`).get()).exists, 'нет своей семьи');
   await p.context().close();
-  await db.doc(`families/${FID}`).update({ members: ['mom', 'dad'] });
+  await dropUser(email);
+});
+
+await check('S3 занятая почта и «Забыли пароль?» — понятные ответы', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
+  const p = await ctx.newPage();
+  await p.goto(APP + '/login');
+  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
+  await p.getByLabel('Почта').fill('mom@example.test');
+  await p.getByLabel('Пароль').fill('test-pass-1');
+  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
+  await p.getByText('уже зарегистрирована').waitFor();
+  await p.getByRole('button', { name: /войти/ }).click();
+  await p.getByRole('button', { name: 'Забыли пароль?' }).click();
+  await p.getByLabel('Почта').fill('nobody@example.test');
+  await p.getByRole('button', { name: 'Прислать письмо' }).click();
+  await p.getByText('Если такой аккаунт есть').waitFor();
+  await ctx.close();
 });
 
 await browser.close();

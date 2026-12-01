@@ -21,6 +21,7 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', component: () => import('./screens/LoginScreen.vue'), meta: { open: true } },
+    { path: '/verify', component: () => import('./screens/VerifyScreen.vue'), meta: { verify: true } },
     { path: '/welcome', component: () => import('./screens/WelcomeScreen.vue') },
     { path: '/', component: () => import('./screens/MainScreen.vue') },
     { path: '/feeding', component: () => import('./screens/FeedingScreen.vue') },
@@ -36,7 +37,11 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   await whenReady();
-  const inside = !!session.uid && !!session.family;
+  // Вошёл, но почту ещё не подтвердил — только экран подтверждения (BN-signup, строго).
+  const waiting = !!session.uid && !session.verified;
+  const inside = !!session.uid && session.verified && !!session.family;
+  if (to.meta.verify) return waiting ? true : inside ? '/' : '/login';
+  if (waiting) return '/verify';
   if (to.meta.open) return inside ? '/' : true;
   if (!inside) return '/login';
   if (to.path !== '/welcome' && (!welcomed() || !session.family?.birthAt)) return '/welcome';
@@ -47,7 +52,7 @@ router.beforeEach(async (to) => {
 // Ключ — строкой: новый снимок той же семьи (дата рождения, оптимистичная правка) не должен перебивать
 // идущий переход повторной проверкой (ревью H2: «Начать» на первом запуске уводило обратно на /welcome).
 watch(
-  () => `${session.ready}|${session.uid}|${session.family?.id ?? ''}`,
+  () => `${session.ready}|${session.uid}|${session.verified}|${session.family?.id ?? ''}`,
   () => {
     const ready = session.ready;
     // Пока идёт первый переход (адрес ещё стартовый, без совпадений), проверку сделает он сам — не перебивать его.

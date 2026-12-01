@@ -1,6 +1,7 @@
 rules_version = '2';
-// Доступ только у участников семьи (families/{fid}.members — два UID, пишет скрипт setup-family).
-// Самостоятельная регистрация в Auth выключена; ключи Firebase в публичном коде защищают только эти правила.
+// Доступ только у участников семьи (families/{fid}.members), подтвердивших почту.
+// Регистрация открыта (BN-signup): подтверждённый аккаунт сам создаёт семью из одного — families/{свой uid}.
+// Ключи Firebase в публичном коде защищают только эти правила.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -8,8 +9,13 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Почта подтверждена ссылкой из письма: фальшивые и чужие адреса до данных не доходят.
+    function verified() {
+      return signedIn() && request.auth.token.email_verified == true;
+    }
+
     function isMember(fid) {
-      return signedIn()
+      return verified()
         && request.auth.uid in get(/databases/$(database)/documents/families/$(fid)).data.members;
     }
 
@@ -37,12 +43,19 @@ service cloud.firestore {
     }
 
     match /families/{fid} {
-      allow read: if signedIn() && request.auth.uid in resource.data.members;
-      // Клиент меняет только дату рождения; состав семьи — только скрипт с правами администратора.
+      allow read: if verified() && request.auth.uid in resource.data.members;
+      // Своя семья из одного: id = свой uid (второй телефон того же аккаунта не заведёт двойника).
+      allow create: if verified()
+        && fid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['members', 'birthAt', 'createdAt'])
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.birthAt == null
+        && request.resource.data.createdAt == request.time;
+      // Клиент меняет только дату рождения; состав семьи — только администратор.
       allow update: if isMember(fid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['birthAt'])
         && request.resource.data.birthAt is timestamp;
-      allow create, delete: if false;
+      allow delete: if false;
 
       match /events/{eid} {
         allow read: if isMember(fid);

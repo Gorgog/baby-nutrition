@@ -18,7 +18,15 @@ import {
   type DocumentData,
   type Unsubscribe
 } from 'firebase/firestore';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  type User
+} from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../firebase';
 import type { DiaperKind, DiaryEvent, Medicine, MedicineUnit } from '../domain/types';
@@ -49,13 +57,57 @@ export const signIn = (email: string, password: string) => signInWithEmailAndPas
 export const logOut = () => signOut(auth);
 export const currentUid = () => auth.currentUser?.uid ?? '';
 
+// Регистрация открыта (BN-signup); письма Firebase — по-русски.
+auth.languageCode = 'ru';
+
+/** Новый аккаунт + письмо со ссылкой подтверждения почты. */
+export async function signUp(email: string, password: string) {
+  const cred = await createUserWithEmailAndPassword(auth, email, password);
+  await sendEmailVerification(cred.user);
+  return cred;
+}
+
+export async function resendVerification() {
+  if (auth.currentUser) await sendEmailVerification(auth.currentUser);
+}
+
+export const resetPassword = (email: string) => sendPasswordResetEmail(auth, email);
+
+/**
+ * Перечитать аккаунт с сервера после клика по ссылке в письме: reload обновляет emailVerified, а новый токен
+ * нужен правилам Firestore — в старом email_verified ещё false.
+ */
+export async function refreshUser(): Promise<User | null> {
+  const u = auth.currentUser;
+  if (!u) return null;
+  await u.reload();
+  if (u.emailVerified) await u.getIdToken(true);
+  return u;
+}
+
 // ── Семья ─────────────────────────────────────────────────────────────
+/**
+ * Семья, в которой состоит uid. `null` — семьи точно нет (ответ сервера); пустой ответ из офлайн-кэша — ошибка:
+ * иначе первый вход без сети завёл бы вторую семью рядом с настоящей.
+ */
 export async function findFamily(uid: string): Promise<Family | null> {
   const snap = await getDocs(query(collection(db, 'families'), where('members', 'array-contains', uid), limit(1)));
   const d = snap.docs[0];
-  if (!d) return null;
+  if (!d) {
+    if (snap.metadata.fromCache) throw new Error('Нет сети: семью не проверить');
+    return null;
+  }
   const data = d.data();
   return { id: d.id, members: data.members ?? [], birthAt: toDate(data.birthAt) };
+}
+
+/**
+ * Своя семья из одного (правила: id = свой uid, дата создания — серверная). Ждём ответа сервера: подписки на
+ * записи открываются сразу после, и правила должны уже видеть семью (сеть есть — findFamily только что ответил).
+ */
+export async function createOwnFamily(uid: string): Promise<Family> {
+  await setDoc(doc(db, 'families', uid), { members: [uid], birthAt: null, createdAt: serverTimestamp() });
+  return { id: uid, members: [uid], birthAt: null };
 }
 
 export function watchFamily(fid: string, cb: (f: Family) => void): Unsubscribe {

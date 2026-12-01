@@ -1,31 +1,78 @@
 <script setup lang="ts">
-// Вход по почте и паролю: два аккаунта семьи заводятся в консоли Firebase, регистрации в приложении нет.
-import { ref } from 'vue';
-import { signIn } from '../data/repo';
+// Вход, регистрация и сброс пароля по почте (регистрация открыта — BN-signup). После регистрации router.ts
+// уводит на «Подтвердите почту», после входа подтверждённого — на главную.
+import { computed, ref } from 'vue';
+import { resetPassword, signIn, signUp } from '../data/repo';
 import { reloadSession, session } from '../state/session';
 
+type Mode = 'in' | 'up' | 'reset';
+const mode = ref<Mode>('in');
 const email = ref('');
 const password = ref('');
 const error = ref('');
+const notice = ref('');
 const busy = ref(false);
+
+const title = computed(() => ({ in: 'Вход', up: 'Новый аккаунт', reset: 'Сброс пароля' })[mode.value]);
+const cta = computed(() =>
+  busy.value
+    ? { in: 'Входим…', up: 'Создаём…', reset: 'Отправляем…' }[mode.value]
+    : { in: 'Войти', up: 'Создать аккаунт', reset: 'Прислать письмо' }[mode.value]
+);
+
+function go(m: Mode) {
+  mode.value = m;
+  error.value = '';
+  notice.value = '';
+}
+
+/** Коды ошибок Firebase Auth → по-человечески. Неизвестный код — общий текст, без технических слов. */
+function explain(e: unknown): string {
+  const code = (e as { code?: string })?.code ?? '';
+  if (code === 'auth/email-already-in-use') return 'Такая почта уже зарегистрирована — войдите или сбросьте пароль.';
+  if (code === 'auth/weak-password') return 'Пароль слишком простой: нужно не меньше 6 символов.';
+  if (code === 'auth/invalid-email') return 'Проверьте почту — в адресе ошибка.';
+  if (code === 'auth/too-many-requests') return 'Слишком много попыток. Подождите пару минут.';
+  if (code === 'auth/network-request-failed') return 'Нет сети. Подключитесь к интернету и попробуйте снова.';
+  if (mode.value === 'in') return 'Не подошли почта или пароль. Нужна сеть для первого входа.';
+  return 'Не получилось. Проверьте сеть и попробуйте ещё раз.';
+}
 
 async function submit() {
   error.value = '';
-  if (!email.value || !password.value) {
-    error.value = 'Введите почту и пароль';
+  notice.value = '';
+  const mail = email.value.trim();
+  if (!mail || (mode.value !== 'reset' && !password.value)) {
+    error.value = mode.value === 'reset' ? 'Введите почту' : 'Введите почту и пароль';
+    return;
+  }
+  if (mode.value === 'up' && password.value.length < 6) {
+    error.value = 'Пароль — не меньше 6 символов.';
     return;
   }
   busy.value = true;
   try {
-    // Переход на главную делает router.ts, когда семья вошедшего загрузится.
-    // Кто вошёл до нажатия — запомнить ДО signIn: onAuthStateChanged срабатывает раньше, чем signIn вернётся,
-    // и session.uid уже новый даже при первом входе (2-й круг ревью: семья грузилась дважды).
-    const before = session.uid;
-    const cred = await signIn(email.value.trim(), password.value);
-    // Тот же аккаунт уже вошёл (семьи не было или не загрузилась) — смены пользователя не будет, перечитать вручную.
-    if (before && cred.user.uid === before) await reloadSession();
-  } catch {
-    error.value = 'Не подошли почта или пароль. Нужна сеть для первого входа.';
+    if (mode.value === 'reset') {
+      await resetPassword(mail);
+      // Одинаковый ответ, есть такой аккаунт или нет: не подсказываем, какие почты зарегистрированы.
+      notice.value = 'Если такой аккаунт есть, письмо со ссылкой уже в пути. Проверьте и папку «Спам».';
+    } else if (mode.value === 'up') {
+      await signUp(mail, password.value);
+    } else {
+      // Кто вошёл до нажатия — запомнить ДО signIn: onAuthStateChanged срабатывает раньше, чем signIn вернётся,
+      // и session.uid уже новый даже при первом входе (2-й круг ревью: семья грузилась дважды).
+      const before = session.uid;
+      const cred = await signIn(mail, password.value);
+      // Тот же аккаунт уже вошёл (семья не загрузилась) — смены пользователя не будет, перечитать вручную.
+      if (before && cred.user.uid === before) await reloadSession();
+    }
+  } catch (e) {
+    // Сброс пароля для несуществующей почты — тот же ответ, что и для существующей.
+    if (mode.value === 'reset' && (e as { code?: string })?.code === 'auth/user-not-found') {
+      notice.value = 'Если такой аккаунт есть, письмо со ссылкой уже в пути. Проверьте и папку «Спам».';
+    } else {
+      error.value = explain(e);
+    }
   } finally {
     busy.value = false;
   }
@@ -36,18 +83,41 @@ async function submit() {
   <main class="screen login">
     <div class="spacer"></div>
     <h1 class="h">Кормления малыша</h1>
-    <p class="sub">Общий дневник для двух телефонов. Войдите аккаунтом семьи.</p>
-    <p v-if="session.noFamily" class="err" role="alert">Этот аккаунт не добавлен в семью. Попросите добавить его.</p>
-    <p v-else-if="session.loadError" class="err" role="alert">
-      Не удалось загрузить данные семьи. Проверьте сеть и войдите ещё раз.
+    <p class="sub">Дневник кормлений, лекарств и подгузников. Записи сохраняются и без сети.</p>
+    <p v-if="session.loadError" class="err" role="alert">
+      Не удалось загрузить данные. Проверьте сеть и войдите ещё раз.
     </p>
     <form class="card" novalidate @submit.prevent="submit">
+      <h2 class="form-title">{{ title }}</h2>
       <label for="email" class="label">Почта</label>
-      <input id="email" v-model="email" type="email" autocomplete="username" inputmode="email" @input="error = ''" />
-      <label for="pw" class="label">Пароль</label>
-      <input id="pw" v-model="password" type="password" autocomplete="current-password" @input="error = ''" />
+      <input
+        id="email"
+        v-model="email"
+        type="email"
+        autocomplete="username"
+        inputmode="email"
+        @input="error = ''"
+      />
+      <template v-if="mode !== 'reset'">
+        <label for="pw" class="label">Пароль{{ mode === 'up' ? ' (не меньше 6 символов)' : '' }}</label>
+        <input
+          id="pw"
+          v-model="password"
+          type="password"
+          :autocomplete="mode === 'up' ? 'new-password' : 'current-password'"
+          @input="error = ''"
+        />
+      </template>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
-      <button type="submit" class="btn-primary" :disabled="busy">{{ busy ? 'Входим…' : 'Войти' }}</button>
+      <p v-if="notice" class="ok" role="status">{{ notice }}</p>
+      <button type="submit" class="btn-primary" :disabled="busy">{{ cta }}</button>
+      <div class="links">
+        <template v-if="mode === 'in'">
+          <button type="button" class="link-btn" @click="go('up')">Создать аккаунт</button>
+          <button type="button" class="link-btn" @click="go('reset')">Забыли пароль?</button>
+        </template>
+        <button v-else type="button" class="link-btn" @click="go('in')">У меня уже есть аккаунт — войти</button>
+      </div>
     </form>
     <div class="spacer"></div>
   </main>
@@ -67,9 +137,26 @@ async function submit() {
 .card {
   gap: 10px;
 }
+.form-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 800;
+}
 .err {
   color: var(--danger);
   font-size: 14px;
   margin: 0;
+}
+.ok {
+  color: var(--text-2);
+  font-size: 14px;
+  margin: 0;
+  line-height: 1.5;
+}
+.links {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 </style>
