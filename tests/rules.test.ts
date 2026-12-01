@@ -138,7 +138,8 @@ describe('записи', () => {
     );
     await assertSucceeds(setDoc(at('g2'), { ...feeding(), bottleKind: 'milk', breastSec: 86400, breastSince: null }));
     await assertSucceeds(
-      updateDoc(doc(as('mom'), 'users', 'mom', 'events', 'e1'), { breastSec: 250, breastSince: null, updatedAt: now })
+      // Старая идущая запись без полей груди: «Засечь время» дописывает их.
+      updateDoc(doc(as('mom'), 'users', 'mom', 'events', 'e1'), { breastSec: 0, breastSince: now, bottleKind: 'milk', updatedAt: now })
     );
     await assertSucceeds(setDoc(at('g3'), feeding()));
   });

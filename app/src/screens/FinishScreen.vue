@@ -28,17 +28,20 @@ const bsec = computed(() => (f.value ? breastSecs(f.value, now.value) : 0));
 const breastMin = computed(() => (bsec.value && bsec.value < 60 ? '<1' : String(Math.floor(bsec.value / 60))));
 // Обе строки всегда, как на холсте: забытую грудь или мл можно внести, ноль строку не прячет (ревью H1).
 const kind = computed<BottleKind>(() => (f.value ? bottleKindOf(f.value) : 'milk'));
+/** Что стояло в поле при открытии: не меняли — не пишем (секунды не теряются, ревью L1). */
+let typedFrom = '';
 function openEdit(what: 'ml' | 'breast') {
   typed.value = what === 'ml' ? String(f.value?.ml ?? '') : String(Math.floor(bsec.value / 60));
+  typedFrom = typed.value;
   editing.value = what;
 }
 function closeEdit() {
   const v = parseInt(typed.value, 10);
   if (!Number.isNaN(v) && f.value) {
     if (editing.value === 'ml') repo.updateFeeding(uid(), id, { ml: Math.max(0, Math.min(2000, v)) });
-    // Минуты не меняли — секунды не теряем (12,5 мин не станут 12, ревью L1). Правка останавливает таймер, если
-    // он вдруг ещё шёл (запись со второго телефона).
-    else if (v !== Math.floor(bsec.value / 60))
+    // Минуты не меняли — секунды не теряем (12,5 мин не станут 12, ревью L1); 0 при «<1 мин» — обнулить
+    // (проверка правок N3). Правка останавливает таймер, если он вдруг ещё шёл (запись со второго телефона).
+    else if (typed.value !== typedFrom || (v === 0 && bsec.value > 0))
       repo.updateFeeding(uid(), id, { breastSec: Math.max(0, Math.min(1440, v)) * 60, breastSince: null });
   }
   editing.value = '';
@@ -123,6 +126,8 @@ const tooFar = computed(
 
 function save() {
   if (tooFar.value) return;
+  // Набранное, но не подтверждённое в поле не пропадает (проверка правок, вне диффа).
+  if (editing.value) closeEdit();
   if (writesReminder.value) {
     const at = dueAt(choice.value);
     if (at && at.getTime() > Date.now()) repo.setReminder(uid(), at);

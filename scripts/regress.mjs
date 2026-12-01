@@ -18,7 +18,7 @@ const db = getFirestore();
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const results = [];
 
-const seed = () => execFileSync('node', ['scripts/seed-emulator.mjs'], { stdio: 'ignore' });
+const seed = () => execFileSync('node', ['scripts/seed-emulator.mjs'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const running = async () =>
   (await db.collection(`users/${MOM}/events`).where('type', '==', 'feeding').get()).docs.filter(
     (d) => d.get('endAt') === null
@@ -35,13 +35,17 @@ async function page(email = 'mom@example.test', { welcomed = true } = {}) {
   return p;
 }
 
+// ONLY=M1,F2 — прогнать только эти случаи (по коду в начале названия).
+const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 async function check(name, fn) {
+  if (ONLY && !ONLY.includes(name.split(' ')[0])) return;
   try {
     seed();
     await fn();
     results.push(`ok   ${name}`);
   } catch (e) {
-    results.push(`FAIL ${name}: ${e.message.split('\n')[0]}`);
+    const why = e.stderr ? String(e.stderr).split('\n').find((l) => /Error|error:/.test(l)) : '';
+    results.push(`FAIL ${name}: ${e.message.split('\n')[0]}${why ? ' — ' + why.trim() : ''}`);
   }
 }
 const expect = (cond, msg) => {
@@ -473,8 +477,15 @@ await check('F7 случайно засекли грудь — меньше ми
   await p.getByLabel('Сколько выпил, мл').fill('40');
   await p.getByRole('button', { name: /Сохранить/ }).click();
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
-  await p.goto(url.replace('?new=1', ''));
-  await p.getByRole('button', { name: 'Изменить, сколько выпил' }).getByText('40 мл').waitFor({ timeout: 5000 });
+  // Проверяем базу, а не перезагрузку страницы: та обрывает запись, ещё не ушедшую на сервер.
+  const ref = db.doc(`users/${MOM}/events/${new URL(url).pathname.split('/')[2]}`);
+  let d = await ref.get();
+  for (let i = 0; i < 20 && d.get('ml') !== 40; i++) {
+    await p.waitForTimeout(300);
+    d = await ref.get();
+  }
+  expect(d.get('ml') === 40, `в базе ${d.get('ml')} мл, ждали 40`);
+  expect(d.get('breastSec') === 0, `у груди в базе ${d.get('breastSec')} с, ждали 0`);
   await p.context().close();
 });
 

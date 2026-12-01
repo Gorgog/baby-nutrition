@@ -8,7 +8,6 @@ import {
   getDocsFromServer,
   onSnapshot,
   query,
-  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -219,43 +218,23 @@ export function updateFeeding(uid: string, id: string, patch: FeedingPatch) {
 }
 
 /**
- * Правка таймера груди по свежему состоянию записи с сервера (транзакция): снимок на этом телефоне мог устареть —
- * второй телефон уже поставил паузу или запустил таймер (ревью M1). `make` получает запись и решает, что писать.
- * Без сети транзакция невозможна — пишем по снимку телефона (`local`), запись уйдёт позже сама.
+ * «Засечь время» / «Продолжить» (run) или «Стоп» / уход с вкладки «Грудь» (!run) — сразу, по снимку телефона и
+ * времени нажатия: экран отвечает мгновенно и без сети. Запись по устаревшему снимку (второй телефон уже нажал)
+ * отклонят правила базы, SDK откатит её — экран покажет состояние с сервера (ревью BN-feeding, 2-й круг).
  */
-async function updateFeedingFresh(
-  uid: string,
-  local: FeedingEvent,
-  make: (f: FeedingEvent) => FeedingPatch | null
-): Promise<void> {
-  const ref = doc(db, 'users', uid, 'events', local.id);
-  const byLocal = () => {
-    const p = make(local);
-    if (p) fire(updateDoc(ref, feedingData(p)));
-  };
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return byLocal();
-  try {
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(ref);
-      const f = snap.exists() ? parseEvent(snap.id, snap.data()) : null;
-      if (f?.type !== 'feeding') return;
-      const p = make(f);
-      if (p) tx.update(ref, feedingData(p));
-    });
-  } catch (e) {
-    console.warn('Транзакция не прошла — пишем по снимку телефона', e);
-    byLocal();
-  }
-}
-
-/** «Засечь время» / «Продолжить» (run) или «Стоп» / уход с вкладки «Грудь» (!run). */
 export function setBreastRunning(uid: string, local: FeedingEvent, run: boolean) {
-  return updateFeedingFresh(uid, local, (f) => breastIntent(f, run, new Date()));
+  const p = breastIntent(local, run, new Date());
+  if (p) updateFeeding(uid, local.id, p);
 }
 
-/** «Закончить кормление»: конец, идущий таймер груди останавливается тем же моментом. */
+/**
+ * «Закончить кормление»: сначала пауза идущего таймера, потом конец — отдельными записями. Отклонят паузу
+ * (устаревший снимок) — конец всё равно ляжет, а счёт идущего отрезка остановится на нём (`breastSecs`).
+ */
 export function finishFeeding(uid: string, local: FeedingEvent, at: Date) {
-  return updateFeedingFresh(uid, local, (f) => (f.endAt ? null : finishPatch(f, at)));
+  const { endAt, ...breast } = finishPatch(local, at);
+  if ('breastSince' in breast) updateFeeding(uid, local.id, breast);
+  updateFeeding(uid, local.id, { endAt });
 }
 
 export function addMedicineEvent(uid: string, e: { name: string; amount: number; unit: MedicineUnit; at: Date }) {

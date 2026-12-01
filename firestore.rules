@@ -55,6 +55,26 @@ service cloud.firestore {
       );
     }
 
+    // Таймер груди в общей записи (BN-feeding): телефон пишет сразу по своему снимку (экран отвечает мгновенно, работает
+    // офлайн), а запись по устаревшему снимку второго телефона база отклоняет — SDK откатит её, экран покажет правду.
+    // Пока кормление идёт: «Продолжить» — только с паузы; «Стоп» — только идущего таймера и не больше, чем прошло
+    // по часам сервера (запас 5 мин — расхождение часов телефона). Законченное кормление правится руками свободно.
+    function breastUpdateOk() {
+      let o = resource.data;
+      let n = request.resource.data;
+      let oSince = o.get('breastSince', null);
+      let nSince = n.get('breastSince', null);
+      let oSec = o.get('breastSec', 0);
+      let nSec = n.get('breastSec', 0);
+      return o.type != 'feeding'
+        || o.get('endAt', null) != null
+        || (nSince == oSince && nSec == oSec)
+        || (oSince == null && nSince != null && nSec == oSec)
+        || (oSince != null && nSince == null
+          && nSec >= oSec
+          && nSec <= oSec + (request.time - oSince).seconds() + 300);
+    }
+
     match /users/{uid} {
       // Профиль — только дата рождения; появляется, когда её впервые указали.
       allow read: if owner(uid);
@@ -65,7 +85,8 @@ service cloud.firestore {
 
       match /events/{eid} {
         allow read, delete: if owner(uid);
-        allow create, update: if owner(uid) && validEvent();
+        allow create: if owner(uid) && validEvent();
+        allow update: if owner(uid) && validEvent() && breastUpdateOk();
       }
 
       match /medicines/{mid} {
