@@ -86,7 +86,7 @@ const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })
       </div>
     </section>
 
-    <RouterLink to="/feeding" class="btn-primary">
+    <RouterLink to="/feeding" class="btn-primary btn-hero">
       <Icon name="bottle" :size="26" />{{ runningFeeding ? 'Вернуться к кормлению' : 'Начать кормление' }}
     </RouterLink>
 

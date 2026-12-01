@@ -94,12 +94,13 @@ a {
 }
 
 .btn-primary {
-  height: 72px;
+  /* Кнопки — вровень с полями ввода (52 px, скругление 14), чтобы форма читалась одной колонкой (Georgy 01.12). */
+  height: 52px;
   border: 0;
-  border-radius: 20px;
+  border-radius: 14px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 20px;
+  font-size: 17px;
   font-weight: 800;
   display: flex;
   align-items: center;
@@ -109,9 +110,16 @@ a {
   width: 100%;
 }
 
+/* Главное действие экрана — крупно, чтобы сразу было видно, куда нажать («Начать кормление», Georgy 01.12). */
+.btn-primary.btn-hero {
+  height: 72px;
+  border-radius: 20px;
+  font-size: 20px;
+}
+
 .btn-secondary {
-  min-height: 56px;
-  border-radius: 16px;
+  min-height: 52px;
+  border-radius: 14px;
   background: var(--card);
   border: 1px solid var(--border);
   font-size: 16px;

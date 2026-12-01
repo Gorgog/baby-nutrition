@@ -22,7 +22,7 @@ export default defineConfig(({ command, mode }) => {
         manifest: {
           name: 'Кормления малыша',
           short_name: 'Кормления',
-          description: 'Кормления, лекарства и подгузники — общий дневник семьи',
+          description: 'Кормления, лекарства и подгузники — дневник малыша',
           lang: 'ru',
           start_url: '/',
           scope: '/',

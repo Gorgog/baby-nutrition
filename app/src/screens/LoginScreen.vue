@@ -89,16 +89,18 @@ async function submit() {
     </p>
     <form class="card" novalidate @submit.prevent="submit">
       <h2 class="form-title">{{ title }}</h2>
-      <label for="email" class="label">Почта</label>
-      <input
-        id="email"
-        v-model="email"
-        type="email"
-        autocomplete="username"
-        inputmode="email"
-        @input="error = ''"
-      />
-      <template v-if="mode !== 'reset'">
+      <div class="field">
+        <label for="email" class="label">Почта</label>
+        <input
+          id="email"
+          v-model="email"
+          type="email"
+          autocomplete="username"
+          inputmode="email"
+          @input="error = ''"
+        />
+      </div>
+      <div v-if="mode !== 'reset'" class="field">
         <label for="pw" class="label">Пароль{{ mode === 'up' ? ' (не меньше 6 символов)' : '' }}</label>
         <input
           id="pw"
@@ -107,7 +109,7 @@ async function submit() {
           :autocomplete="mode === 'up' ? 'new-password' : 'current-password'"
           @input="error = ''"
         />
-      </template>
+      </div>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
       <p v-if="notice" class="ok" role="status">{{ notice }}</p>
       <button type="submit" class="btn-primary" :disabled="busy">{{ cta }}</button>
@@ -135,10 +137,15 @@ async function submit() {
   line-height: 1.5;
 }
 .card {
-  gap: 10px;
+  gap: 14px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .form-title {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: 20px;
   font-weight: 800;
 }
@@ -158,5 +165,6 @@ async function submit() {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: -6px;
 }
 </style>

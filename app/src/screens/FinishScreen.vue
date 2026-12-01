@@ -167,7 +167,7 @@ function remove() {
           <span class="ol">{{ o.label }}</span><span class="oh">{{ o.hint }}</span>
         </button>
         <TimeField v-if="choice === 'custom'" v-model="custom" label="Напомнить в" />
-        <p class="note"><Icon name="bell" :size="18" /> Уведомление придёт на оба телефона, даже если приложение закрыто.</p>
+        <p class="note"><Icon name="bell" :size="18" /> Уведомление придёт на все телефоны с этим аккаунтом, даже если приложение закрыто.</p>
       </section>
     </template>
 
