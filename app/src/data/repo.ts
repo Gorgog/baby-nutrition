@@ -8,6 +8,7 @@ import {
   getDocsFromServer,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -27,8 +28,8 @@ import {
 } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../firebase';
-import { BREAST_MAX_SEC } from '../domain/feeding';
-import type { BottleKind, DiaperKind, DiaryEvent, Medicine, MedicineUnit } from '../domain/types';
+import { BREAST_MAX_SEC, breastIntent, finishPatch } from '../domain/feeding';
+import type { BottleKind, DiaperKind, DiaryEvent, FeedingEvent, Medicine, MedicineUnit } from '../domain/types';
 
 /** Профиль аккаунта: пока только дата рождения малыша. */
 export interface Profile {
@@ -202,7 +203,7 @@ export interface FeedingPatch {
   breastSince?: Date | null;
 }
 
-export function updateFeeding(uid: string, id: string, patch: FeedingPatch) {
+function feedingData(patch: FeedingPatch): Record<string, unknown> {
   const data: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (patch.ml !== undefined) data.ml = Math.max(0, Math.min(2000, Math.round(patch.ml)));
   if (patch.bottleKind) data.bottleKind = patch.bottleKind;
@@ -210,7 +211,51 @@ export function updateFeeding(uid: string, id: string, patch: FeedingPatch) {
   if (patch.breastSince !== undefined) data.breastSince = patch.breastSince ? ts(patch.breastSince) : null;
   if (patch.startAt) data.startAt = ts(patch.startAt);
   if (patch.endAt !== undefined) data.endAt = patch.endAt ? ts(patch.endAt) : null;
-  fire(updateDoc(doc(db, 'users', uid, 'events', id), data));
+  return data;
+}
+
+export function updateFeeding(uid: string, id: string, patch: FeedingPatch) {
+  fire(updateDoc(doc(db, 'users', uid, 'events', id), feedingData(patch)));
+}
+
+/**
+ * Правка таймера груди по свежему состоянию записи с сервера (транзакция): снимок на этом телефоне мог устареть —
+ * второй телефон уже поставил паузу или запустил таймер (ревью M1). `make` получает запись и решает, что писать.
+ * Без сети транзакция невозможна — пишем по снимку телефона (`local`), запись уйдёт позже сама.
+ */
+async function updateFeedingFresh(
+  uid: string,
+  local: FeedingEvent,
+  make: (f: FeedingEvent) => FeedingPatch | null
+): Promise<void> {
+  const ref = doc(db, 'users', uid, 'events', local.id);
+  const byLocal = () => {
+    const p = make(local);
+    if (p) fire(updateDoc(ref, feedingData(p)));
+  };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return byLocal();
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const f = snap.exists() ? parseEvent(snap.id, snap.data()) : null;
+      if (f?.type !== 'feeding') return;
+      const p = make(f);
+      if (p) tx.update(ref, feedingData(p));
+    });
+  } catch (e) {
+    console.warn('Транзакция не прошла — пишем по снимку телефона', e);
+    byLocal();
+  }
+}
+
+/** «Засечь время» / «Продолжить» (run) или «Стоп» / уход с вкладки «Грудь» (!run). */
+export function setBreastRunning(uid: string, local: FeedingEvent, run: boolean) {
+  return updateFeedingFresh(uid, local, (f) => breastIntent(f, run, new Date()));
+}
+
+/** «Закончить кормление»: конец, идущий таймер груди останавливается тем же моментом. */
+export function finishFeeding(uid: string, local: FeedingEvent, at: Date) {
+  return updateFeedingFresh(uid, local, (f) => (f.endAt ? null : finishPatch(f, at)));
 }
 
 export function addMedicineEvent(uid: string, e: { name: string; amount: number; unit: MedicineUnit; at: Date }) {

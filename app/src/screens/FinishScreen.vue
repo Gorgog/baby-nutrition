@@ -26,9 +26,7 @@ const editing = ref<'' | 'ml' | 'breast'>('');
 const typed = ref('');
 const bsec = computed(() => (f.value ? breastSecs(f.value, now.value) : 0));
 const breastMin = computed(() => (bsec.value && bsec.value < 60 ? '<1' : String(Math.floor(bsec.value / 60))));
-// Строка груди — если грудь засекали; бутылочки — если были мл или груди не было (иначе нечего править).
-const showBreast = computed(() => bsec.value > 0);
-const showBottle = computed(() => !!f.value && (f.value.ml > 0 || bsec.value === 0));
+// Обе строки всегда, как на холсте: забытую грудь или мл можно внести, ноль строку не прячет (ревью H1).
 const kind = computed<BottleKind>(() => (f.value ? bottleKindOf(f.value) : 'milk'));
 function openEdit(what: 'ml' | 'breast') {
   typed.value = what === 'ml' ? String(f.value?.ml ?? '') : String(Math.floor(bsec.value / 60));
@@ -38,8 +36,10 @@ function closeEdit() {
   const v = parseInt(typed.value, 10);
   if (!Number.isNaN(v) && f.value) {
     if (editing.value === 'ml') repo.updateFeeding(uid(), id, { ml: Math.max(0, Math.min(2000, v)) });
-    // Правка минут груди останавливает таймер, если он вдруг ещё шёл (запись со второго телефона).
-    else repo.updateFeeding(uid(), id, { breastSec: Math.max(0, Math.min(1440, v)) * 60, breastSince: null });
+    // Минуты не меняли — секунды не теряем (12,5 мин не станут 12, ревью L1). Правка останавливает таймер, если
+    // он вдруг ещё шёл (запись со второго телефона).
+    else if (v !== Math.floor(bsec.value / 60))
+      repo.updateFeeding(uid(), id, { breastSec: Math.max(0, Math.min(1440, v)) * 60, breastSince: null });
   }
   editing.value = '';
 }
@@ -156,7 +156,7 @@ function remove() {
 
     <template v-else>
       <section class="card">
-        <div v-if="showBreast" class="drank">
+        <div class="drank">
           <span class="label">У груди</span>
           <form v-if="editing === 'breast'" class="edit" @submit.prevent="closeEdit">
             <label for="breast-fix" class="sr-only">Сколько минут у груди</label>
@@ -168,8 +168,8 @@ function remove() {
             {{ breastMin }} мин
           </button>
         </div>
-        <hr v-if="showBreast && showBottle" />
-        <div v-if="showBottle" class="drank">
+        <hr />
+        <div class="drank">
           <div class="col">
             <span class="label">Выпил из бутылочки</span>
             <div role="radiogroup" aria-label="Что в бутылочке" class="mini-seg">

@@ -7,16 +7,7 @@ import BackHeader from '../components/BackHeader.vue';
 import Icon from '../components/Icon.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
-import {
-  bottleKindOf,
-  breastSecs,
-  defaultTab,
-  liveSummary,
-  openTab,
-  pauseBreast,
-  resumeBreast,
-  type FeedTab
-} from '../domain/feeding';
+import { bottleKindOf, breastSecs, defaultTab, liveSummary, openTab, type FeedTab } from '../domain/feeding';
 import { hhmm, stopwatch } from '../domain/format';
 import { duplicateRunning } from '../domain/totals';
 import type { BottleKind } from '../domain/types';
@@ -64,16 +55,24 @@ const breastCta = computed(() => (running.value ? 'Стоп' : bsec.value ? 'П�
 function patch(p: repo.FeedingPatch) {
   if (feeding.value) repo.updateFeeding(uid(), feeding.value.id, p);
 }
+/** Нажатие ждёт ответа сервера (транзакция) — второе нажатие в это время не уходит. */
+const busy = ref(false);
+async function breast(run: boolean) {
+  if (!feeding.value || busy.value) return;
+  busy.value = true;
+  try {
+    await repo.setBreastRunning(uid(), feeding.value, run);
+  } finally {
+    busy.value = false;
+  }
+}
 function pickTab(t: FeedTab) {
-  // Уход с груди при идущем таймере — пауза; накопленное время остаётся в записи.
-  if (t !== 'breast' && feeding.value && running.value) patch(pauseBreast(feeding.value, new Date()));
-  editing.value = false;
+  // Набранное, но не подтверждённое число мл не пропадает (ревью M2); уход с груди — пауза, время остаётся в записи.
+  if (editing.value) closeEdit();
+  if (t !== 'breast' && running.value) void breast(false);
   tab.value = t;
 }
-function toggleBreast() {
-  if (!feeding.value) return;
-  patch(running.value ? pauseBreast(feeding.value, new Date()) : resumeBreast(new Date()));
-}
+const toggleBreast = () => breast(!running.value);
 function setMl(v: number) {
   patch({ ml: Math.max(0, Math.min(2000, v)) });
 }
@@ -91,12 +90,14 @@ const start = computed({
   set: (d: Date) => patch({ startAt: d })
 });
 
-function finish() {
+const finishing = ref(false);
+async function finish() {
   const f = feeding.value;
-  if (!f) return;
-  const at = new Date();
-  // Идущий таймер груди останавливается вместе с кормлением — время попадает в итог.
-  repo.updateFeeding(uid(), f.id, { endAt: at, ...(f.breastSince ? pauseBreast(f, at) : {}) });
+  if (!f || finishing.value) return;
+  if (editing.value) closeEdit();
+  finishing.value = true;
+  // Идущий таймер груди останавливается вместе с кормлением — по свежей записи с сервера (ревью M1).
+  await repo.finishFeeding(uid(), f, new Date());
   // Два телефона нажали «Начать» почти одновременно — пустой двойник второго телефона убрать (ревью M1).
   for (const d of duplicateRunning(session.events, f)) repo.deleteEvent(uid(), d.id);
   router.replace(`/feeding/${f.id}/done?new=1`);
@@ -170,7 +171,7 @@ const KINDS: { id: BottleKind; label: string }[] = [
         <span class="num tabular">{{ stopwatch(bsec) }}</span>
         <span class="label">{{ breastHint }}</span>
       </section>
-      <button type="button" class="breast-btn" :class="{ running }" :aria-pressed="running" :disabled="!feeding" @click="toggleBreast">
+      <button type="button" class="breast-btn" :class="{ running }" :disabled="!feeding" @click="toggleBreast">
         {{ breastCta }}
       </button>
     </template>
@@ -199,7 +200,7 @@ const KINDS: { id: BottleKind; label: string }[] = [
     <div class="spacer"></div>
     <p class="hint">По умолчанию — то, чем кормили в прошлый раз</p>
     <p class="hint">Покушал снова через 15 минут — это уже новое кормление</p>
-    <button type="button" class="btn-primary" :disabled="!feeding" @click="finish">
+    <button type="button" class="btn-primary" :disabled="!feeding || finishing" @click="finish">
       <Icon name="check" :size="24" />Закончить кормление
     </button>
     <button type="button" class="link-btn cancel" @click="cancel">Отменить — запись не нужна</button>

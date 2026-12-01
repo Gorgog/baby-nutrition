@@ -59,9 +59,10 @@ function onInput(e: Event) {
 .tf.stacked.editing {
   grid-column: 1 / -1;
 }
+/* Зона нажатия не меньше 24 px (WCAG 2.5.8, ревью L4). */
 .tf.stacked .link-btn {
-  padding: 0;
-  min-height: 0;
+  padding: 4px 0;
+  min-height: 24px;
 }
 .col {
   display: flex;

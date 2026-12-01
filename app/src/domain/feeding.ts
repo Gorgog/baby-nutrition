@@ -8,9 +8,13 @@ export type FeedTab = 'breast' | 'bottle';
 /** Предел правил базы: сутки у груди. */
 export const BREAST_MAX_SEC = 86_400;
 
-/** Секунды у груди на момент `now`: накопленное + идущий отрезок (не в минус, если часы телефонов расходятся). */
+/**
+ * Секунды у груди на момент `now`: накопленное + идущий отрезок (не в минус, если часы телефонов расходятся).
+ * Отрезок не идёт дальше конца кормления: запись могли закончить по старому снимку, не остановив таймер (ревью M1).
+ */
 export function breastSecs(f: FeedingEvent, now: Date): number {
-  const run = f.breastSince ? Math.max(0, Math.floor((now.getTime() - f.breastSince.getTime()) / 1000)) : 0;
+  const until = f.endAt && f.endAt.getTime() < now.getTime() ? f.endAt : now;
+  const run = f.breastSince ? Math.max(0, Math.floor((until.getTime() - f.breastSince.getTime()) / 1000)) : 0;
   return Math.min(BREAST_MAX_SEC, (f.breastSec ?? 0) + run);
 }
 
@@ -24,6 +28,21 @@ export function pauseBreast(f: FeedingEvent, now: Date) {
 /** «Засечь время» / «Продолжить»: счёт идёт дальше от накопленного. */
 export function resumeBreast(now: Date) {
   return { breastSince: now };
+}
+
+/**
+ * Нажатие «Засечь / Продолжить» (run) или «Стоп» / уход с вкладки (!run) по свежему состоянию записи с сервера:
+ * снимок второго телефона мог устареть (ревью M1). null — писать нечего: уже идёт, уже пауза или кормление закончено.
+ */
+export function breastIntent(f: FeedingEvent, run: boolean, now: Date) {
+  if (f.endAt) return null;
+  if (run) return f.breastSince ? null : resumeBreast(now);
+  return f.breastSince ? pauseBreast(f, now) : null;
+}
+
+/** «Закончить»: конец кормления; идущий таймер останавливается этим же моментом. */
+export function finishPatch(f: FeedingEvent, at: Date) {
+  return f.breastSince ? { endAt: at, ...pauseBreast(f, at) } : { endAt: at };
 }
 
 export const bottleKindOf = (f: FeedingEvent): BottleKind => f.bottleKind ?? 'milk';
