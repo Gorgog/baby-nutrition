@@ -6,7 +6,7 @@ import { defineSecret, defineString } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import webpush from 'web-push';
-import { processDueReminders, sendToAll, type PushSender, type ReminderStore, type StoredSubscription } from './reminders.js';
+import { MAX_SUBS_PER_USER, processDueReminders, sendToAll, type PushSender, type ReminderStore, type StoredSubscription } from './reminders.js';
 
 initializeApp();
 const db = getFirestore();
@@ -33,7 +33,9 @@ function sender(): PushSender {
 }
 
 async function userSubscriptions(uid: string): Promise<StoredSubscription[]> {
-  const snap = await db.collection('users').doc(uid).collection('subscriptions').get();
+  // Читаем с запасом к лимиту отправки, но не всё: подписки пишет клиент, а регистрация открыта (ревью BN-account).
+  // Мусорные (чужой адрес) sendToAll удаляет — следующий запуск дочитает остальные.
+  const snap = await db.collection('users').doc(uid).collection('subscriptions').limit(MAX_SUBS_PER_USER * 3).get();
   return snap.docs.map((d) => ({ id: d.id, endpoint: d.get('endpoint'), keys: d.get('keys') }));
 }
 

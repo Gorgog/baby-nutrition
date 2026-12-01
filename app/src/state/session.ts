@@ -17,7 +17,7 @@ export const session = reactive({
   mailSent: null as boolean | null,
   /** Дата рождения малыша из профиля аккаунта; null — ещё не указана (первый запуск). */
   birthAt: null as Date | null,
-  /** Данные не загрузились (отказ правил, сбой) — показать на экране входа. */
+  /** Данные не загрузились (отказ правил, сбой) — App.vue показывает ошибку и «Повторить». */
   loadError: '',
   events: [] as DiaryEvent[],
   medicines: [] as Medicine[],
@@ -95,8 +95,8 @@ async function load({ uid, email, verified }: Who) {
         },
         failed
       ),
-      repo.watchMedicines(uid, (m) => (session.medicines = m)),
-      repo.watchReminder(uid, (r) => (session.reminder = r))
+      repo.watchMedicines(uid, (m) => (session.medicines = m), failed),
+      repo.watchReminder(uid, (r) => (session.reminder = r), failed)
     );
     // Без сети и с пустым кэшем ответа сервера не будет — через FIRST_SNAPSHOT_MS показываем то, что есть.
     await Promise.race([Promise.all([firstEvents, firstProfile]), new Promise((r) => setTimeout(r, FIRST_SNAPSHOT_MS))]);
@@ -111,7 +111,7 @@ export function startSession() {
   repo.onUser((user) => void load(who(user)));
 }
 
-/** Повторный вход тем же аккаунтом не меняет пользователя — перечитать данные вручную (ревью M4). */
+/** «Повторить» после ошибки загрузки: пользователь тот же — перечитать данные вручную (ревью M4). */
 export function reloadSession() {
   return load({ uid: session.uid, email: session.email, verified: session.verified });
 }

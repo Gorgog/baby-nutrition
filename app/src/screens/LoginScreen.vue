@@ -3,7 +3,7 @@
 // уводит на «Подтвердите почту», после входа подтверждённого — на главную.
 import { computed, ref } from 'vue';
 import { resetPassword, signIn, signUp } from '../data/repo';
-import { reloadSession, session } from '../state/session';
+import { session } from '../state/session';
 
 type Mode = 'in' | 'up' | 'reset';
 const mode = ref<Mode>('in');
@@ -60,12 +60,8 @@ async function submit() {
       // Экран входа уже ушёл на «Подтвердите почту» (смена пользователя) — исход письма передаём через сессию.
       session.mailSent = (await signUp(mail, password.value)).mailSent;
     } else {
-      // Кто вошёл до нажатия — запомнить ДО signIn: onAuthStateChanged срабатывает раньше, чем signIn вернётся,
-      // и session.uid уже новый даже при первом входе (2-й круг ревью: данные грузились дважды).
-      const before = session.uid;
-      const cred = await signIn(mail, password.value);
-      // Тот же аккаунт уже вошёл (данные не загрузились) — смены пользователя не будет, перечитать вручную.
-      if (before && cred.user.uid === before) await reloadSession();
+      // Ошибку загрузки после входа показывает App.vue («Повторить»): вошедшего сюда роутер не пускает.
+      await signIn(mail, password.value);
     }
   } catch (e) {
     // Сброс пароля для несуществующей почты — тот же ответ, что и для существующей.
@@ -85,9 +81,6 @@ async function submit() {
     <div class="spacer"></div>
     <h1 class="h">Кормления малыша</h1>
     <p class="sub">Дневник кормлений, лекарств и подгузников. Записи сохраняются и без сети.</p>
-    <p v-if="session.loadError" class="err" role="alert">
-      Не удалось загрузить данные. Проверьте сеть и войдите ещё раз.
-    </p>
     <form class="card" novalidate @submit.prevent="submit">
       <h2 class="form-title">{{ title }}</h2>
       <div class="field">

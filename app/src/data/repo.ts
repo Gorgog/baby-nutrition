@@ -193,13 +193,16 @@ export function deleteEvent(uid: string, id: string) {
 }
 
 // ── Лекарства: список «добавляли раньше» ──────────────────────────────
-export function watchMedicines(uid: string, cb: (m: Medicine[]) => void): Unsubscribe {
-  return onSnapshot(collection(db, 'users', uid, 'medicines'), (snap) =>
-    cb(
-      snap.docs
-        .map((d) => ({ id: d.id, name: String(d.data().name), usualAmount: Number(d.data().usualAmount), unit: d.data().unit }))
-        .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
-    )
+export function watchMedicines(uid: string, cb: (m: Medicine[]) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'users', uid, 'medicines'),
+    (snap) =>
+      cb(
+        snap.docs
+          .map((d) => ({ id: d.id, name: String(d.data().name), usualAmount: Number(d.data().usualAmount), unit: d.data().unit }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
+      ),
+    onError
   );
 }
 
@@ -210,12 +213,16 @@ export function saveMedicine(uid: string, m: { id?: string; name: string; usualA
 }
 
 // ── Напоминание ───────────────────────────────────────────────────────
-export function watchReminder(uid: string, cb: (r: Reminder | null) => void): Unsubscribe {
-  return onSnapshot(doc(db, 'reminders', uid), (d) => {
-    const data = d.data();
-    const dueAt = data && toDate(data.dueAt);
-    cb(dueAt ? { dueAt, sentAt: toDate(data.sentAt) } : null);
-  });
+export function watchReminder(uid: string, cb: (r: Reminder | null) => void, onError: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'reminders', uid),
+    (d) => {
+      const data = d.data();
+      const dueAt = data && toDate(data.dueAt);
+      cb(dueAt ? { dueAt, sentAt: toDate(data.sentAt) } : null);
+    },
+    onError
+  );
 }
 
 export function setReminder(uid: string, dueAt: Date) {
