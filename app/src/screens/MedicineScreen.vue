@@ -7,7 +7,7 @@ import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import type { MedicineUnit } from '../domain/types';
 import { dose } from '../domain/format';
-import { fid, now, session } from '../state/session';
+import { uid, now, session } from '../state/session';
 
 const router = useRouter();
 const UNITS: MedicineUnit[] = ['капли', 'мл', 'шт.'];
@@ -57,9 +57,9 @@ function onAmount(e: Event) {
 
 function save() {
   if (!canSave.value) return;
-  repo.addMedicineEvent(fid(), { name: name.value, amount: amount.value, unit: unit.value, at: picked.value ?? new Date() });
+  repo.addMedicineEvent(uid(), { name: name.value, amount: amount.value, unit: unit.value, at: picked.value ?? new Date() });
   // Список «добавляли раньше» помнит последнюю дозу и единицу.
-  repo.saveMedicine(fid(), { id: pickedId.value ?? undefined, name: name.value, usualAmount: amount.value, unit: unit.value });
+  repo.saveMedicine(uid(), { id: pickedId.value ?? undefined, name: name.value, usualAmount: amount.value, unit: unit.value });
   router.replace('/');
 }
 </script>

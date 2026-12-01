@@ -5,7 +5,7 @@ import BackHeader from '../components/BackHeader.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import type { DiaperKind } from '../domain/types';
-import { fid, now, today } from '../state/session';
+import { uid, now, today } from '../state/session';
 
 const router = useRouter();
 // null — «сейчас»: время берётся в момент нажатия, а не открытия экрана (ревью M7).
@@ -18,7 +18,7 @@ const KINDS: { kind: DiaperKind; label: string; badge: string; cls: string }[] =
 ];
 
 function add(kind: DiaperKind) {
-  repo.addDiaper(fid(), kind, picked.value ?? new Date());
+  repo.addDiaper(uid(), kind, picked.value ?? new Date());
   router.replace('/');
 }
 </script>

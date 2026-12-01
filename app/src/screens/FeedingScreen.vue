@@ -8,7 +8,7 @@ import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import { hhmm, stopwatch } from '../domain/format';
 import { duplicateRunning } from '../domain/totals';
-import { fid, now, runningFeeding, session } from '../state/session';
+import { uid, now, runningFeeding, session } from '../state/session';
 
 const router = useRouter();
 const STEPS = [1, 5, 10, 20, 40, 50];
@@ -18,9 +18,9 @@ const typed = ref('');
 // Экран открывается только после первого снимка записей (session.ready, ревью H1): идущее кормление уже видно,
 // второе не заводится. Новое кормление снимает старое напоминание — иначе «пора кормить» придёт посреди него (M3).
 onMounted(() => {
-  if (runningFeeding.value || !session.family) return;
-  repo.startFeeding(fid(), new Date());
-  repo.clearReminder(fid());
+  if (runningFeeding.value || !session.uid) return;
+  repo.startFeeding(uid(), new Date());
+  repo.clearReminder(uid());
 });
 
 const feeding = computed(() => runningFeeding.value);
@@ -31,7 +31,7 @@ const elapsed = computed(() =>
 
 function setMl(v: number) {
   if (!feeding.value) return;
-  repo.updateFeeding(fid(), feeding.value.id, { ml: Math.max(0, Math.min(2000, v)) });
+  repo.updateFeeding(uid(), feeding.value.id, { ml: Math.max(0, Math.min(2000, v)) });
 }
 function openEdit() {
   typed.value = String(ml.value || '');
@@ -44,23 +44,23 @@ function closeEdit() {
 }
 const start = computed({
   get: () => feeding.value?.startAt ?? new Date(),
-  set: (d: Date) => feeding.value && repo.updateFeeding(fid(), feeding.value.id, { startAt: d })
+  set: (d: Date) => feeding.value && repo.updateFeeding(uid(), feeding.value.id, { startAt: d })
 });
 
 function finish() {
   const f = feeding.value;
   if (!f) return;
-  repo.updateFeeding(fid(), f.id, { endAt: new Date() });
+  repo.updateFeeding(uid(), f.id, { endAt: new Date() });
   // Два телефона нажали «Начать» почти одновременно — пустой двойник второго телефона убрать (ревью M1).
-  for (const d of duplicateRunning(session.events, f)) repo.deleteEvent(fid(), d.id);
+  for (const d of duplicateRunning(session.events, f)) repo.deleteEvent(uid(), d.id);
   router.replace(`/feeding/${f.id}/done?new=1`);
 }
 function cancel() {
   const f = feeding.value;
   if (f) {
     // Пустой двойник второго телефона тоже не нужен — иначе он висит «идущим» (2-й круг ревью, M1).
-    for (const d of duplicateRunning(session.events, f)) repo.deleteEvent(fid(), d.id);
-    repo.deleteEvent(fid(), f.id);
+    for (const d of duplicateRunning(session.events, f)) repo.deleteEvent(uid(), d.id);
+    repo.deleteEvent(uid(), f.id);
   }
   router.replace('/');
 }

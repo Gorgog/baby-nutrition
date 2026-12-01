@@ -4,7 +4,7 @@ import { computed, ref } from 'vue';
 import Icon from './Icon.vue';
 import { enablePush, pushState, type PushState } from '../push/push';
 import { sendTestPush } from '../data/repo';
-import { fid } from '../state/session';
+import { uid } from '../state/session';
 
 defineProps<{ withTest?: boolean }>();
 const state = ref<PushState>(pushState());
@@ -27,7 +27,7 @@ async function enable() {
   busy.value = true;
   msg.value = '';
   try {
-    state.value = await enablePush(fid());
+    state.value = await enablePush(uid());
   } catch (e) {
     msg.value = 'Не получилось включить: ' + (e instanceof Error ? e.message : String(e));
   } finally {
@@ -38,7 +38,7 @@ async function test() {
   busy.value = true;
   msg.value = '';
   try {
-    const r = await sendTestPush(fid());
+    const r = await sendTestPush();
     msg.value = r.sent
       ? 'Отправлено — уведомление придёт через пару секунд'
       : 'Подписка не найдена — нажмите «Разрешить» ещё раз';

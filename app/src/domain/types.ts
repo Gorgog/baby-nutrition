@@ -5,13 +5,12 @@ export type DiaperKind = 'poop' | 'pee' | 'both';
 
 interface EventBase {
   id: string;
-  createdBy: string;
 }
 
 export interface FeedingEvent extends EventBase {
   type: 'feeding';
   startAt: Date;
-  /** null — кормление ещё идёт (видно обоим телефонам). */
+  /** null — кормление ещё идёт (видно на всех телефонах аккаунта). */
   endAt: Date | null;
   ml: number;
 }

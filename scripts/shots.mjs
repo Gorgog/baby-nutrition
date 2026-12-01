@@ -38,7 +38,7 @@ await shot('login', 'вход по почте и паролю');
 await page.getByRole('button', { name: 'Войти' }).click();
 
 await page.getByText('Настроим за минуту').waitFor();
-await shot('welcome', 'первый запуск: дата рождения (уже есть у семьи) и уведомления');
+await shot('welcome', 'первый запуск на этом телефоне: дата рождения (уже есть в аккаунте) и уведомления');
 await page.getByRole('button', { name: 'Начать' }).click();
 
 await page.getByRole('heading', { name: 'Сегодня' }).waitFor();

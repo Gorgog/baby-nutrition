@@ -5,7 +5,7 @@ import { agePeriod, babyAge, NEONATAL_DAYS, plural } from '../domain/age';
 import { hhmm } from '../domain/format';
 import { now, session, week } from '../state/session';
 
-const birth = computed(() => session.family?.birthAt ?? null);
+const birth = computed(() => session.birthAt ?? null);
 const a = computed(() => (birth.value ? babyAge(birth.value, now.value) : null));
 const born = computed(() =>
   birth.value

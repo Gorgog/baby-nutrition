@@ -1,4 +1,5 @@
-// Общее состояние приложения: пользователь, семья, живые записи, лекарства, напоминание, «сейчас».
+// Общее состояние приложения: пользователь, дата рождения, живые записи, лекарства, напоминание, «сейчас».
+// Один аккаунт = свои данные (BN-account): всё читается по uid, заранее ничего не создаётся.
 import { computed, reactive, ref } from 'vue';
 import type { Unsubscribe } from 'firebase/firestore';
 import * as repo from '../data/repo';
@@ -14,8 +15,9 @@ export const session = reactive({
   verified: false,
   /** Письмо подтверждения после регистрации: ушло / не ушло / неизвестно (вошёл неподтверждённым). */
   mailSent: null as boolean | null,
-  family: null as repo.Family | null,
-  /** Семью не удалось загрузить (нет сети при первом входе, отказ правил) — показать на экране входа. */
+  /** Дата рождения малыша из профиля аккаунта; null — ещё не указана (первый запуск). */
+  birthAt: null as Date | null,
+  /** Данные не загрузились (отказ правил, сбой) — показать на экране входа. */
   loadError: '',
   events: [] as DiaryEvent[],
   medicines: [] as Medicine[],
@@ -35,33 +37,6 @@ const stopAll = () => {
 /** Сколько ждать первый снимок записей, прежде чем показать экраны (офлайн с пустым кэшем). */
 const FIRST_SNAPSHOT_MS = 4000;
 
-/** Сколько ждать, пока сервер примет новую семью (связь пропала посреди — не висеть на «Загружаем…», ревью M2). */
-const CREATE_FAMILY_MS = 15000;
-
-/**
- * Семьи нет — первый вход после регистрации: завести свою из одного (BN-signup). Второе устройство того же
- * аккаунта могло успеть раньше — тогда запись отклонена, а семья уже есть (ревью M1).
- */
-async function ownFamily(uid: string): Promise<repo.Family> {
-  try {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Сервер не ответил: семья не создана')), CREATE_FAMILY_MS);
-    });
-    try {
-      return await Promise.race([repo.createOwnFamily(uid), late]);
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch (e) {
-    // Только сервер: семья из локального кэша (запись ещё не принята) открыла бы подписки, которые правила
-    // тут же отклонят и SDK отключит насовсем — тихо мёртвый экран (2-й круг ревью, HIGH-1). Лучше видимая ошибка.
-    const fam = await repo.findFamily(uid, { serverOnly: true }).catch(() => null);
-    if (fam) return fam;
-    throw e;
-  }
-}
-
 /** Номер последнего load: устаревший вызов (быстрый выход и вход) не пишет в сессию. */
 let gen = 0;
 
@@ -77,37 +52,56 @@ const who = (u: { uid: string; email: string | null; emailVerified: boolean } | 
 async function load({ uid, email, verified }: Who) {
   const my = ++gen;
   stopAll();
-  // Пока не узнали семью и записи — «загрузка»: иначе маршруты и экраны решают по полусостоянию
+  // Пока не пришли записи и профиль — «загрузка»: иначе маршруты и экраны решают по полусостоянию
   // (ревью H1: экран кормления видел пустой список и заводил второе кормление).
   session.ready = false;
   if (uid !== session.uid) session.mailSent = null;
-  Object.assign(session, { uid, email, verified, family: null, loadError: '', events: [], medicines: [], reminder: null });
+  Object.assign(session, { uid, email, verified, birthAt: null, loadError: '', events: [], medicines: [], reminder: null });
   if (!uid || !verified) {
     session.ready = true;
     return;
   }
+  // Подписка отклонена (правила, сбой) — SDK её отключил: видимая ошибка вместо тихо пустого экрана.
+  const failed = (e: Error) => {
+    console.error('Не удалось загрузить данные', e);
+    if (my !== gen) return;
+    session.loadError = e.message;
+    session.ready = true;
+  };
   try {
+    // Правила требуют email_verified в токене — без этого первые подписки отклонились бы навсегда (ревью H1).
     await repo.ensureVerifiedToken();
     if (my !== gen) return;
-    const fam = (await repo.findFamily(uid)) ?? (await ownFamily(uid));
-    if (my !== gen) return;
-    session.family = fam;
     const from = addDays(startOfDay(new Date()), -8);
-    let firstEvents: () => void = () => undefined;
-    const gotEvents = new Promise<void>((resolve) => (firstEvents = resolve));
+    let gotEvents: () => void = () => undefined;
+    let gotProfile: () => void = () => undefined;
+    const firstEvents = new Promise<void>((resolve) => (gotEvents = resolve));
+    const firstProfile = new Promise<void>((resolve) => (gotProfile = resolve));
     subs.push(
-      repo.watchFamily(fam.id, (f) => (session.family = f)),
-      repo.watchEvents(fam.id, from, (e) => {
-        session.events = e;
-        firstEvents();
-      }),
-      repo.watchMedicines(fam.id, (m) => (session.medicines = m)),
-      repo.watchReminder(fam.id, (r) => (session.reminder = r))
+      repo.watchProfile(
+        uid,
+        (p, { fromServer }) => {
+          session.birthAt = p.birthAt;
+          if (fromServer) gotProfile();
+        },
+        failed
+      ),
+      repo.watchEvents(
+        uid,
+        from,
+        (e) => {
+          session.events = e;
+          gotEvents();
+        },
+        failed
+      ),
+      repo.watchMedicines(uid, (m) => (session.medicines = m)),
+      repo.watchReminder(uid, (r) => (session.reminder = r))
     );
-    await Promise.race([gotEvents, new Promise((r) => setTimeout(r, FIRST_SNAPSHOT_MS))]);
+    // Без сети и с пустым кэшем ответа сервера не будет — через FIRST_SNAPSHOT_MS показываем то, что есть.
+    await Promise.race([Promise.all([firstEvents, firstProfile]), new Promise((r) => setTimeout(r, FIRST_SNAPSHOT_MS))]);
   } catch (e) {
-    console.error('Не удалось загрузить семью', e);
-    if (my === gen) session.loadError = e instanceof Error ? e.message : String(e);
+    failed(e instanceof Error ? e : new Error(String(e)));
   } finally {
     if (my === gen) session.ready = true;
   }
@@ -117,19 +111,20 @@ export function startSession() {
   repo.onUser((user) => void load(who(user)));
 }
 
-/** Повторный вход тем же аккаунтом не меняет пользователя — перечитать семью вручную (ревью M4). */
+/** Повторный вход тем же аккаунтом не меняет пользователя — перечитать данные вручную (ревью M4). */
 export function reloadSession() {
   return load({ uid: session.uid, email: session.email, verified: session.verified });
 }
 
-/** «Я подтвердил(а)»: перечитать аккаунт с сервера; подтверждён — загрузить семью. Возвращает, подтверждён ли. */
+/** «Я подтвердил(а)»: перечитать аккаунт с сервера; подтверждён — загрузить данные. Возвращает, подтверждён ли. */
 export async function confirmVerified(): Promise<boolean> {
   const u = await repo.refreshUser();
   if (u?.emailVerified) await load(who(u));
   return !!u?.emailVerified;
 }
 
-export const fid = () => session.family?.id ?? '';
+/** uid вошедшего — ключ всех его данных. */
+export const uid = () => session.uid;
 
 export const today = computed(() => dayTotals(session.events, now.value));
 export const week = computed(() => weekByDay(session.events, now.value));

@@ -95,7 +95,9 @@ describe('чужие данные', () => {
     await assertFails(setDoc(doc(db, 'users', 'mom', 'events', 'x'), feeding()));
     await assertFails(updateDoc(doc(db, 'users', 'mom', 'events', 'e1'), { ml: 99 }));
     await assertFails(deleteDoc(doc(db, 'users', 'mom', 'events', 'e1')));
-    await assertFails(setDoc(doc(db, 'users', 'mom', 'medicines', 'x'), { name: 'X', usualAmount: 1, unit: 'мл', updatedAt: now }));
+    await assertFails(
+      setDoc(doc(db, 'users', 'mom', 'medicines', 'x'), { name: 'X', usualAmount: 1, unit: 'мл', updatedAt: now })
+    );
     await assertFails(setDoc(doc(db, 'users', 'mom', 'subscriptions', 'fake'), goodSub()));
     await assertFails(deleteDoc(doc(db, 'users', 'mom', 'subscriptions', 'sMom')));
     await assertFails(setDoc(doc(db, 'reminders', 'mom'), { dueAt: soon(), sentAt: null }));
@@ -135,8 +137,12 @@ describe('записи', () => {
     await assertFails(setDoc(at('b2'), { ...feeding(), type: 'sleep' }));
     await assertFails(setDoc(at('b3'), { ...feeding(), extra: 1 }));
     await assertFails(setDoc(at('b4'), { ...feeding(), createdBy: 'mom' }));
-    await assertSucceeds(setDoc(at('m1'), { type: 'medicine', startAt: now, name: 'Капли', amount: 3, unit: 'капли', updatedAt: now }));
-    await assertFails(setDoc(at('m2'), { type: 'medicine', startAt: now, name: 'Капли', amount: 3, unit: 'ложки', updatedAt: now }));
+    await assertSucceeds(
+      setDoc(at('m1'), { type: 'medicine', startAt: now, name: 'Капли', amount: 3, unit: 'капли', updatedAt: now })
+    );
+    await assertFails(
+      setDoc(at('m2'), { type: 'medicine', startAt: now, name: 'Капли', amount: 3, unit: 'ложки', updatedAt: now })
+    );
     await assertSucceeds(setDoc(at('d1'), { type: 'diaper', startAt: now, kind: 'both', updatedAt: now }));
     await assertFails(setDoc(at('d2'), { type: 'diaper', startAt: now, kind: 'blue', updatedAt: now }));
   });
@@ -192,7 +198,11 @@ describe('напоминание', () => {
   it('срок в далёком прошлом или будущем — нельзя', async () => {
     const db = as('mom');
     await assertFails(setDoc(doc(db, 'reminders', 'mom'), { dueAt: Timestamp.fromDate(new Date(2000, 0, 1)), sentAt: null }));
-    await assertFails(setDoc(doc(db, 'reminders', 'mom'), { dueAt: Timestamp.fromMillis(Date.now() + 10 * 24 * 3600_000), sentAt: null }));
-    await assertSucceeds(setDoc(doc(db, 'reminders', 'mom'), { dueAt: Timestamp.fromMillis(Date.now() + 3 * 3600_000), sentAt: null }));
+    await assertFails(
+      setDoc(doc(db, 'reminders', 'mom'), { dueAt: Timestamp.fromMillis(Date.now() + 10 * 24 * 3600_000), sentAt: null })
+    );
+    await assertSucceeds(
+      setDoc(doc(db, 'reminders', 'mom'), { dueAt: Timestamp.fromMillis(Date.now() + 3 * 3600_000), sentAt: null })
+    );
   });
 });

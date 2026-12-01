@@ -48,36 +48,36 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
-/** Выход из аккаунта: отписать этот телефон, чтобы напоминания семьи на него больше не шли. */
-export async function dropPush(fid: string): Promise<void> {
+/** Выход из аккаунта: отписать этот телефон, чтобы напоминания аккаунта на него больше не шли. */
+export async function dropPush(uid: string): Promise<void> {
   try {
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
     const sub = await reg?.pushManager.getSubscription();
     if (!sub) return;
-    if (fid) await deleteSubscription(fid, sub.endpoint);
+    if (uid) await deleteSubscription(uid, sub.endpoint);
     await sub.unsubscribe(); // даже без сети: сервер получит 410 и удалит подписку сам
   } catch (e) {
     console.warn('Не удалось отписать телефон от уведомлений', e);
   }
 }
 
-/** По нажатию «Разрешить уведомления»: спросить разрешение, подписаться, сохранить подписку семье. */
-export async function enablePush(fid: string): Promise<PushState> {
+/** По нажатию «Разрешить уведомления»: спросить разрешение, подписаться, сохранить подписку аккаунту. */
+export async function enablePush(uid: string): Promise<PushState> {
   const st = pushState();
   if (st !== 'default' && st !== 'granted') return st;
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return perm as PushState;
   const sub = await subscribe();
-  await saveSubscription(fid, sub.toJSON(), deviceName());
+  await saveSubscription(uid, sub.toJSON(), deviceName());
   return 'granted';
 }
 
 /** При каждом запуске: подписка могла смениться или протухнуть — обновить её и метку времени. */
-export async function refreshPush(fid: string): Promise<void> {
+export async function refreshPush(uid: string): Promise<void> {
   if (pushState() !== 'granted') return;
   try {
     const sub = await subscribe();
-    await saveSubscription(fid, sub.toJSON(), deviceName());
+    await saveSubscription(uid, sub.toJSON(), deviceName());
   } catch (e) {
     console.warn('Не удалось обновить пуш-подписку', e);
   }

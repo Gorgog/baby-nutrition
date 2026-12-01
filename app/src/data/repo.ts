@@ -5,9 +5,7 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDocs,
   getDocsFromServer,
-  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -31,16 +29,14 @@ import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../firebase';
 import type { DiaperKind, DiaryEvent, Medicine, MedicineUnit } from '../domain/types';
 
-export interface Family {
-  id: string;
-  members: string[];
+/** Профиль аккаунта: пока только дата рождения малыша. */
+export interface Profile {
   birthAt: Date | null;
 }
 
 export interface Reminder {
   dueAt: Date;
   sentAt: Date | null;
-  setBy: string;
 }
 
 const ts = (d: Date) => Timestamp.fromDate(d);
@@ -55,7 +51,6 @@ function fire(p: Promise<unknown>) {
 export const onUser = (cb: (u: User | null) => void): Unsubscribe => onAuthStateChanged(auth, cb);
 export const signIn = (email: string, password: string) => signInWithEmailAndPassword(auth, email, password);
 export const logOut = () => signOut(auth);
-export const currentUid = () => auth.currentUser?.uid ?? '';
 
 // Регистрация открыта (BN-signup); письма Firebase — по-русски.
 auth.languageCode = 'ru';
@@ -109,50 +104,35 @@ export async function refreshUser(): Promise<User | null> {
   return u;
 }
 
-// ── Семья ─────────────────────────────────────────────────────────────
+// ── Профиль ───────────────────────────────────────────────────────────
 /**
- * Семья, в которой состоит uid. `null` — семьи точно нет (ответ сервера); пустой ответ из офлайн-кэша — ошибка:
- * иначе первый вход без сети завёл бы вторую семью рядом с настоящей.
+ * Профиль users/{uid}. Документа может не быть (дату рождения ещё не указали) — это не ошибка: правила пускают к
+ * записям по пути, без профиля. `fromServer` — ответ подтверждён сервером, а не пустым локальным кэшем: по пустому
+ * кэшу нельзя решать, что даты нет (второй телефон того же аккаунта увидел бы «Первый запуск»).
  */
-export async function findFamily(uid: string, { serverOnly = false } = {}): Promise<Family | null> {
-  const q = query(collection(db, 'families'), where('members', 'array-contains', uid), limit(1));
-  // serverOnly: только подтверждённое сервером — не своя же неотправленная запись из локального кэша.
-  const snap = await (serverOnly ? getDocsFromServer(q) : getDocs(q));
-  // Ответ сервера SDK всё равно дополняет своими ожидающими записями — их отсеять (hasPendingWrites).
-  const d = snap.docs.find((x) => !serverOnly || !x.metadata.hasPendingWrites);
-  if (!d) {
-    if (snap.metadata.fromCache) throw new Error('Нет сети: семью не проверить');
-    return null;
-  }
-  const data = d.data();
-  return { id: d.id, members: data.members ?? [], birthAt: toDate(data.birthAt) };
+export function watchProfile(
+  uid: string,
+  cb: (p: Profile, meta: { fromServer: boolean }) => void,
+  onError: (e: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'users', uid),
+    { includeMetadataChanges: true },
+    (d) => cb({ birthAt: toDate(d.data()?.birthAt) }, { fromServer: !d.metadata.fromCache || d.exists() }),
+    onError
+  );
 }
 
-/**
- * Своя семья из одного (правила: id = свой uid, дата создания — серверная). Ждём ответа сервера: подписки на
- * записи открываются сразу после, и правила должны уже видеть семью (сеть есть — findFamily только что ответил).
- */
-export async function createOwnFamily(uid: string): Promise<Family> {
-  await setDoc(doc(db, 'families', uid), { members: [uid], birthAt: null, createdAt: serverTimestamp() });
-  return { id: uid, members: [uid], birthAt: null };
-}
-
-export function watchFamily(fid: string, cb: (f: Family) => void): Unsubscribe {
-  return onSnapshot(doc(db, 'families', fid), (d) => {
-    const data = d.data();
-    if (data) cb({ id: d.id, members: data.members ?? [], birthAt: toDate(data.birthAt) });
-  });
-}
-
-export function setBirth(fid: string, birthAt: Date) {
-  fire(updateDoc(doc(db, 'families', fid), { birthAt: ts(birthAt) }));
+/** Дата рождения; документ профиля появляется при первой записи (merge — не затирает будущие поля). */
+export function setBirth(uid: string, birthAt: Date) {
+  fire(setDoc(doc(db, 'users', uid), { birthAt: ts(birthAt) }, { merge: true }));
 }
 
 // ── Записи ────────────────────────────────────────────────────────────
 function parseEvent(id: string, d: DocumentData): DiaryEvent | null {
   const startAt = toDate(d.startAt);
   if (!startAt) return null;
-  const base = { id, createdBy: String(d.createdBy ?? ''), startAt };
+  const base = { id, startAt };
   if (d.type === 'feeding') return { ...base, type: 'feeding', endAt: toDate(d.endAt), ml: Number(d.ml ?? 0) };
   if (d.type === 'medicine')
     return { ...base, type: 'medicine', name: String(d.name), amount: Number(d.amount), unit: d.unit as MedicineUnit };
@@ -161,53 +141,60 @@ function parseEvent(id: string, d: DocumentData): DiaryEvent | null {
 }
 
 /** Живой список записей с даты `from` (неделя для итогов + идущее кормление). */
-export function watchEvents(fid: string, from: Date, cb: (events: DiaryEvent[]) => void): Unsubscribe {
-  const q = query(collection(db, 'families', fid, 'events'), where('startAt', '>=', ts(from)));
-  return onSnapshot(q, (snap) => {
-    cb(snap.docs.map((d) => parseEvent(d.id, d.data())).filter((e): e is DiaryEvent => e !== null));
-  });
+export function watchEvents(
+  uid: string,
+  from: Date,
+  cb: (events: DiaryEvent[]) => void,
+  onError: (e: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'users', uid, 'events'), where('startAt', '>=', ts(from)));
+  return onSnapshot(
+    q,
+    (snap) => cb(snap.docs.map((d) => parseEvent(d.id, d.data())).filter((e): e is DiaryEvent => e !== null)),
+    onError
+  );
 }
 
-/** Все записи семьи — с сервера: кэш телефона держит только последние дни, офлайн-выгрузка вышла бы неполной (ревью M8). */
-export async function allEvents(fid: string): Promise<DiaryEvent[]> {
-  const snap = await getDocsFromServer(collection(db, 'families', fid, 'events'));
+/** Все записи аккаунта — с сервера: кэш телефона держит только последние дни, офлайн-выгрузка вышла бы неполной (ревью M8). */
+export async function allEvents(uid: string): Promise<DiaryEvent[]> {
+  const snap = await getDocsFromServer(collection(db, 'users', uid, 'events'));
   return snap.docs.map((d) => parseEvent(d.id, d.data())).filter((e): e is DiaryEvent => e !== null);
 }
 
-const newEventRef = (fid: string) => doc(collection(db, 'families', fid, 'events'));
-const stamp = () => ({ createdBy: currentUid(), updatedAt: serverTimestamp() });
+const newEventRef = (uid: string) => doc(collection(db, 'users', uid, 'events'));
+const stamp = () => ({ updatedAt: serverTimestamp() });
 
-export function startFeeding(fid: string, startAt: Date): string {
-  const ref = newEventRef(fid);
+export function startFeeding(uid: string, startAt: Date): string {
+  const ref = newEventRef(uid);
   fire(setDoc(ref, { type: 'feeding', startAt: ts(startAt), endAt: null, ml: 0, ...stamp() }));
   return ref.id;
 }
 
-export function updateFeeding(fid: string, id: string, patch: { ml?: number; startAt?: Date; endAt?: Date | null }) {
+export function updateFeeding(uid: string, id: string, patch: { ml?: number; startAt?: Date; endAt?: Date | null }) {
   const data: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (patch.ml !== undefined) data.ml = Math.max(0, Math.round(patch.ml));
   if (patch.startAt) data.startAt = ts(patch.startAt);
   if (patch.endAt !== undefined) data.endAt = patch.endAt ? ts(patch.endAt) : null;
-  fire(updateDoc(doc(db, 'families', fid, 'events', id), data));
+  fire(updateDoc(doc(db, 'users', uid, 'events', id), data));
 }
 
-export function addMedicineEvent(fid: string, e: { name: string; amount: number; unit: MedicineUnit; at: Date }) {
+export function addMedicineEvent(uid: string, e: { name: string; amount: number; unit: MedicineUnit; at: Date }) {
   fire(
-    setDoc(newEventRef(fid), { type: 'medicine', startAt: ts(e.at), name: e.name, amount: e.amount, unit: e.unit, ...stamp() })
+    setDoc(newEventRef(uid), { type: 'medicine', startAt: ts(e.at), name: e.name, amount: e.amount, unit: e.unit, ...stamp() })
   );
 }
 
-export function addDiaper(fid: string, kind: DiaperKind, at: Date) {
-  fire(setDoc(newEventRef(fid), { type: 'diaper', startAt: ts(at), kind, ...stamp() }));
+export function addDiaper(uid: string, kind: DiaperKind, at: Date) {
+  fire(setDoc(newEventRef(uid), { type: 'diaper', startAt: ts(at), kind, ...stamp() }));
 }
 
-export function deleteEvent(fid: string, id: string) {
-  fire(deleteDoc(doc(db, 'families', fid, 'events', id)));
+export function deleteEvent(uid: string, id: string) {
+  fire(deleteDoc(doc(db, 'users', uid, 'events', id)));
 }
 
 // ── Лекарства: список «добавляли раньше» ──────────────────────────────
-export function watchMedicines(fid: string, cb: (m: Medicine[]) => void): Unsubscribe {
-  return onSnapshot(collection(db, 'families', fid, 'medicines'), (snap) =>
+export function watchMedicines(uid: string, cb: (m: Medicine[]) => void): Unsubscribe {
+  return onSnapshot(collection(db, 'users', uid, 'medicines'), (snap) =>
     cb(
       snap.docs
         .map((d) => ({ id: d.id, name: String(d.data().name), usualAmount: Number(d.data().usualAmount), unit: d.data().unit }))
@@ -216,34 +203,33 @@ export function watchMedicines(fid: string, cb: (m: Medicine[]) => void): Unsubs
   );
 }
 
-export function saveMedicine(fid: string, m: { id?: string; name: string; usualAmount: number; unit: MedicineUnit }) {
-  const ref = m.id ? doc(db, 'families', fid, 'medicines', m.id) : doc(collection(db, 'families', fid, 'medicines'));
+export function saveMedicine(uid: string, m: { id?: string; name: string; usualAmount: number; unit: MedicineUnit }) {
+  const ref = m.id ? doc(db, 'users', uid, 'medicines', m.id) : doc(collection(db, 'users', uid, 'medicines'));
   fire(setDoc(ref, { name: m.name, usualAmount: m.usualAmount, unit: m.unit, updatedAt: serverTimestamp() }));
   return ref.id;
 }
 
 // ── Напоминание ───────────────────────────────────────────────────────
-export function watchReminder(fid: string, cb: (r: Reminder | null) => void): Unsubscribe {
-  return onSnapshot(doc(db, 'reminders', fid), (d) => {
+export function watchReminder(uid: string, cb: (r: Reminder | null) => void): Unsubscribe {
+  return onSnapshot(doc(db, 'reminders', uid), (d) => {
     const data = d.data();
     const dueAt = data && toDate(data.dueAt);
-    cb(dueAt ? { dueAt, sentAt: toDate(data.sentAt), setBy: String(data.setBy) } : null);
+    cb(dueAt ? { dueAt, sentAt: toDate(data.sentAt) } : null);
   });
 }
 
-export function setReminder(fid: string, dueAt: Date) {
-  fire(setDoc(doc(db, 'reminders', fid), { dueAt: ts(dueAt), sentAt: null, setBy: currentUid() }));
+export function setReminder(uid: string, dueAt: Date) {
+  fire(setDoc(doc(db, 'reminders', uid), { dueAt: ts(dueAt), sentAt: null }));
 }
 
-export function clearReminder(fid: string) {
-  fire(deleteDoc(doc(db, 'reminders', fid)));
+export function clearReminder(uid: string) {
+  fire(deleteDoc(doc(db, 'reminders', uid)));
 }
 
 // ── Пуш-подписка этого телефона ───────────────────────────────────────
-export async function saveSubscription(fid: string, sub: PushSubscriptionJSON, device: string) {
+export async function saveSubscription(uid: string, sub: PushSubscriptionJSON, device: string) {
   const id = await subscriptionId(sub.endpoint ?? '');
-  await setDoc(doc(db, 'families', fid, 'subscriptions', id), {
-    uid: currentUid(),
+  await setDoc(doc(db, 'users', uid, 'subscriptions', id), {
     endpoint: sub.endpoint,
     keys: sub.keys,
     device,
@@ -251,9 +237,9 @@ export async function saveSubscription(fid: string, sub: PushSubscriptionJSON, d
   });
 }
 
-/** Выход с телефона: его подписка больше не получает напоминаний семьи. */
-export async function deleteSubscription(fid: string, endpoint: string) {
-  fire(deleteDoc(doc(db, 'families', fid, 'subscriptions', await subscriptionId(endpoint))));
+/** Выход с телефона: его подписка больше не получает напоминаний аккаунта. */
+export async function deleteSubscription(uid: string, endpoint: string) {
+  fire(deleteDoc(doc(db, 'users', uid, 'subscriptions', await subscriptionId(endpoint))));
 }
 
 async function subscriptionId(endpoint: string): Promise<string> {
@@ -261,7 +247,8 @@ async function subscriptionId(endpoint: string): Promise<string> {
   return Array.from(new Uint8Array(hash).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function sendTestPush(fid: string): Promise<{ sent: number }> {
-  const call = httpsCallable<{ fid: string }, { sent: number }>(functions, 'sendTestPush');
-  return (await call({ fid })).data;
+/** Тестовый пуш на телефоны своего аккаунта (функция берёт uid из входа). */
+export async function sendTestPush(): Promise<{ sent: number }> {
+  const call = httpsCallable<void, { sent: number }>(functions, 'sendTestPush');
+  return (await call()).data;
 }

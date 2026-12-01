@@ -61,10 +61,10 @@ async function submit() {
       session.mailSent = (await signUp(mail, password.value)).mailSent;
     } else {
       // Кто вошёл до нажатия — запомнить ДО signIn: onAuthStateChanged срабатывает раньше, чем signIn вернётся,
-      // и session.uid уже новый даже при первом входе (2-й круг ревью: семья грузилась дважды).
+      // и session.uid уже новый даже при первом входе (2-й круг ревью: данные грузились дважды).
       const before = session.uid;
       const cred = await signIn(mail, password.value);
-      // Тот же аккаунт уже вошёл (семья не загрузилась) — смены пользователя не будет, перечитать вручную.
+      // Тот же аккаунт уже вошёл (данные не загрузились) — смены пользователя не будет, перечитать вручную.
       if (before && cred.user.uid === before) await reloadSession();
     }
   } catch (e) {

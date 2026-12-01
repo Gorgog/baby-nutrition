@@ -1,22 +1,17 @@
 rules_version = '2';
-// Доступ только у участников семьи (families/{fid}.members), подтвердивших почту.
-// Регистрация открыта (BN-signup): подтверждённый аккаунт сам создаёт семью из одного — families/{свой uid}.
-// Ключи Firebase в публичном коде защищают только эти правила.
+// Один аккаунт = свои данные (BN-account): всё под users/{uid} читает и пишет только сам владелец, подтвердивший
+// почту. Доступ — по пути, без чтения других документов: профиль users/{uid} для записей не нужен.
+// Регистрация открыта (BN-signup). Ключи Firebase в публичном коде защищают только эти правила.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function signedIn() {
-      return request.auth != null;
-    }
-
     // Почта подтверждена ссылкой из письма: фальшивые и чужие адреса до данных не доходят.
     function verified() {
-      return signedIn() && request.auth.token.email_verified == true;
+      return request.auth != null && request.auth.token.email_verified == true;
     }
 
-    function isMember(fid) {
-      return verified()
-        && request.auth.uid in get(/databases/$(database)/documents/families/$(fid)).data.members;
+    function owner(uid) {
+      return verified() && request.auth.uid == uid;
     }
 
     function okNumber(v, max) {
@@ -27,8 +22,7 @@ service cloud.firestore {
     // регистрация открыта, писать может любой подтверждённый (ревью BN-signup H2).
     function validSubscription() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['uid', 'endpoint', 'keys', 'device', 'updatedAt'])
-        && d.uid == request.auth.uid
+      return d.keys().hasOnly(['endpoint', 'keys', 'device', 'updatedAt'])
         && d.endpoint is string && d.endpoint.size() <= 1024
         && d.endpoint.matches('https://(web[.]push[.]apple[.]com|fcm[.]googleapis[.]com|[a-z0-9.-]+[.]push[.]services[.]mozilla[.]com|[a-z0-9.-]+[.]notify[.]windows[.]com)/.*')
         && d.keys is map && d.keys.keys().hasOnly(['p256dh', 'auth'])
@@ -40,48 +34,39 @@ service cloud.firestore {
 
     function validEvent() {
       let d = request.resource.data;
-      let common = d.startAt is timestamp && d.updatedAt is timestamp && d.createdBy is string;
+      let common = d.startAt is timestamp && d.updatedAt is timestamp;
       return common && (
         (d.type == 'feeding'
-          && d.keys().hasOnly(['type', 'startAt', 'endAt', 'ml', 'createdBy', 'updatedAt'])
+          && d.keys().hasOnly(['type', 'startAt', 'endAt', 'ml', 'updatedAt'])
           && (d.endAt == null || d.endAt is timestamp)
           && okNumber(d.ml, 2000))
         || (d.type == 'medicine'
-          && d.keys().hasOnly(['type', 'startAt', 'name', 'amount', 'unit', 'createdBy', 'updatedAt'])
+          && d.keys().hasOnly(['type', 'startAt', 'name', 'amount', 'unit', 'updatedAt'])
           && d.name is string && d.name.size() > 0 && d.name.size() <= 80
           && okNumber(d.amount, 1000)
           && d.unit in ['капли', 'мл', 'шт.'])
         || (d.type == 'diaper'
-          && d.keys().hasOnly(['type', 'startAt', 'kind', 'createdBy', 'updatedAt'])
+          && d.keys().hasOnly(['type', 'startAt', 'kind', 'updatedAt'])
           && d.kind in ['poop', 'pee', 'both'])
       );
     }
 
-    match /families/{fid} {
-      allow read: if verified() && request.auth.uid in resource.data.members;
-      // Своя семья из одного: id = свой uid (второй телефон того же аккаунта не заведёт двойника).
-      allow create: if verified()
-        && fid == request.auth.uid
-        && request.resource.data.keys().hasOnly(['members', 'birthAt', 'createdAt'])
-        && request.resource.data.members == [request.auth.uid]
-        && request.resource.data.birthAt == null
-        && request.resource.data.createdAt == request.time;
-      // Клиент меняет только дату рождения; состав семьи — только администратор.
-      allow update: if isMember(fid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['birthAt'])
+    match /users/{uid} {
+      // Профиль — только дата рождения; появляется, когда её впервые указали.
+      allow read: if owner(uid);
+      allow create, update: if owner(uid)
+        && request.resource.data.keys().hasOnly(['birthAt'])
         && request.resource.data.birthAt is timestamp;
       allow delete: if false;
 
       match /events/{eid} {
-        allow read: if isMember(fid);
-        allow create: if isMember(fid) && validEvent() && request.resource.data.createdBy == request.auth.uid;
-        allow update: if isMember(fid) && validEvent() && request.resource.data.createdBy == resource.data.createdBy;
-        allow delete: if isMember(fid);
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && validEvent();
       }
 
       match /medicines/{mid} {
-        allow read, delete: if isMember(fid);
-        allow create, update: if isMember(fid)
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
           && request.resource.data.keys().hasOnly(['name', 'usualAmount', 'unit', 'updatedAt'])
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
@@ -90,23 +75,22 @@ service cloud.firestore {
       }
 
       match /subscriptions/{sid} {
-        allow read, delete: if isMember(fid) && resource.data.uid == request.auth.uid;
-        allow create: if isMember(fid) && validSubscription();
-        allow update: if isMember(fid) && resource.data.uid == request.auth.uid && validSubscription();
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && validSubscription();
       }
     }
 
-    // Одно напоминание на семью; отметку «отправлено» ставит только функция (Admin SDK).
-    match /reminders/{fid} {
-      allow read, delete: if isMember(fid);
-      allow create, update: if isMember(fid)
-        && request.resource.data.keys().hasOnly(['dueAt', 'sentAt', 'setBy'])
+    // Одно напоминание на аккаунт, id = uid. Отдельной коллекцией: функция раз в минуту ищет наступившие по сроку.
+    // Отметку «отправлено» и счётчик попыток ставит только функция (Admin SDK).
+    match /reminders/{uid} {
+      allow read, delete: if owner(uid);
+      allow create, update: if owner(uid)
+        && request.resource.data.keys().hasOnly(['dueAt', 'sentAt'])
         && request.resource.data.dueAt is timestamp
         // Срок — около «сейчас»: не далёкое прошлое (встало бы первым в очередь функции) и не через неделю.
         && request.resource.data.dueAt > request.time - duration.value(1, 'd')
         && request.resource.data.dueAt < request.time + duration.value(2, 'd')
-        && request.resource.data.sentAt == null
-        && request.resource.data.setBy == request.auth.uid;
+        && request.resource.data.sentAt == null;
     }
   }
 }

@@ -12,7 +12,7 @@ const weekday = computed(() =>
 );
 
 const ageChip = computed(() => {
-  const b = session.family?.birthAt;
+  const b = session.birthAt;
   if (!b) return '';
   const a = babyAge(b, now.value);
   if (a.days < 60) return `Малышу ${a.days} ${plural(a.days, ['день', 'дня', 'дней'])}`;

@@ -1,16 +1,15 @@
 // Рассылка напоминаний «пора кормить» (решение push-timer-vue): функция раз в минуту берёт наступившие
 // напоминания, ставит отметку «отправлено» ДО отправки (два запуска не пришлют дважды) и шлёт Web Push
-// на все телефоны семьи. Логика без Firebase — хранилище и отправка подставляются (тесты на моках).
+// на все телефоны аккаунта. Логика без Firebase — хранилище и отправка подставляются (тесты на моках).
 
 export interface StoredSubscription {
   id: string;
-  uid: string;
   endpoint: string;
   keys: { p256dh: string; auth: string };
 }
 
 export interface DueReminder {
-  fid: string;
+  uid: string;
   dueAt: Date;
   attempts: number;
 }
@@ -19,11 +18,11 @@ export interface ReminderStore {
   /** Напоминания с dueAt <= now и без отметки «отправлено». */
   listDue(now: Date): Promise<DueReminder[]>;
   /** Атомарно поставить sentAt = now, если его ещё нет. false — забрал другой запуск. */
-  claim(fid: string, now: Date, attempts: number): Promise<boolean>;
+  claim(uid: string, now: Date, attempts: number): Promise<boolean>;
   /** Снять отметку, чтобы следующий запуск повторил. */
-  release(fid: string): Promise<void>;
-  subscriptions(fid: string): Promise<StoredSubscription[]>;
-  deleteSubscription(fid: string, id: string): Promise<void>;
+  release(uid: string): Promise<void>;
+  subscriptions(uid: string): Promise<StoredSubscription[]>;
+  deleteSubscription(uid: string, id: string): Promise<void>;
 }
 
 export interface PushSender {
@@ -31,8 +30,8 @@ export interface PushSender {
 }
 
 export const MAX_ATTEMPTS = 5;
-/** Больше телефонов одной семье за раз не шлём: регистрация открыта, подписки пишет клиент (ревью BN-signup H2). */
-export const MAX_SUBS_PER_FAMILY = 10;
+/** Больше телефонов одного аккаунта за раз не шлём: регистрация открыта, подписки пишет клиент (ревью BN-signup H2). */
+export const MAX_SUBS_PER_USER = 10;
 /** Напоминание старше суток — мусор или забытое: не берём, иначе оно встаёт первым в очередь (сортировка по dueAt). */
 export const STALE_MS = 24 * 3600_000;
 
@@ -70,11 +69,11 @@ const gone = (e: unknown) => {
   return code === 404 || code === 410;
 };
 
-/** Отправить на подписки (не больше MAX_SUBS_PER_FAMILY); мёртвые (404/410) и с чужим адресом — удалить. */
+/** Отправить на подписки (не больше MAX_SUBS_PER_USER); мёртвые (404/410) и с чужим адресом — удалить. */
 export async function sendToAll(
   store: Pick<ReminderStore, 'deleteSubscription'>,
   sender: PushSender,
-  fid: string,
+  uid: string,
   subs: StoredSubscription[],
   payload: object
 ): Promise<{ sent: number; removed: number; failed: number }> {
@@ -82,12 +81,12 @@ export async function sendToAll(
   let removed = 0;
   let failed = 0;
   const drop = (s: StoredSubscription) =>
-    store.deleteSubscription(fid, s.id).catch((err) => console.warn(`удалить ${fid}/${s.id} не вышло`, err?.message));
+    store.deleteSubscription(uid, s.id).catch((err) => console.warn(`удалить ${uid}/${s.id} не вышло`, err?.message));
   const valid = subs.filter((s) => isPushServiceEndpoint(s.endpoint));
   for (const s of subs) if (!valid.includes(s)) await drop(s);
   removed += subs.length - valid.length;
   await Promise.all(
-    valid.slice(0, MAX_SUBS_PER_FAMILY).map(async (s) => {
+    valid.slice(0, MAX_SUBS_PER_USER).map(async (s) => {
       try {
         await sender.send(s, payload);
         sent++;
@@ -97,7 +96,7 @@ export async function sendToAll(
           removed++;
         } else {
           failed++;
-          console.warn(`push ${fid}/${s.id} не ушёл`, (e as Error)?.message);
+          console.warn(`push ${uid}/${s.id} не ушёл`, (e as Error)?.message);
         }
       }
     })
@@ -109,31 +108,31 @@ export async function processDueReminders(store: ReminderStore, sender: PushSend
   const due = (await store.listDue(now)).filter((r) => now.getTime() - r.dueAt.getTime() <= STALE_MS);
   let sent = 0;
   let removed = 0;
-  const release = async (fid: string, attempts: number) => {
+  const release = async (uid: string, attempts: number) => {
     if (attempts >= MAX_ATTEMPTS) return;
     try {
-      await store.release(fid);
+      await store.release(uid);
     } catch (e) {
-      console.warn(`release ${fid} не прошёл`, (e as Error)?.message);
+      console.warn(`release ${uid} не прошёл`, (e as Error)?.message);
     }
   };
-  // Каждая семья — отдельно: сбой на одной не мешает другим.
+  // Каждый аккаунт — отдельно: сбой у одного не мешает другим.
   for (const r of due) {
     const attempts = r.attempts + 1;
     let claimed = false;
     try {
-      claimed = await store.claim(r.fid, now, attempts);
+      claimed = await store.claim(r.uid, now, attempts);
       if (!claimed) continue;
-      const subs = await store.subscriptions(r.fid);
-      const res = await sendToAll(store, sender, r.fid, subs, reminderPayload(appUrl));
+      const subs = await store.subscriptions(r.uid);
+      const res = await sendToAll(store, sender, r.uid, subs, reminderPayload(appUrl));
       sent += res.sent;
       removed += res.removed;
       // Ни один телефон не получил из-за сбоя (не из-за мёртвых подписок) — повторить через минуту, но не бесконечно.
-      if (res.sent === 0 && res.failed > 0) await release(r.fid, attempts);
+      if (res.sent === 0 && res.failed > 0) await release(r.uid, attempts);
     } catch (e) {
-      console.error(`напоминание ${r.fid}: сбой`, (e as Error)?.message);
-      if (claimed) await release(r.fid, attempts);
+      console.error(`напоминание ${r.uid}: сбой`, (e as Error)?.message);
+      if (claimed) await release(r.uid, attempts);
     }
   }
-  return { families: due.length, sent, removed };
+  return { users: due.length, sent, removed };
 }

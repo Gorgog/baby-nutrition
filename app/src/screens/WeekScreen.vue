@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import BottomNav from '../components/BottomNav.vue';
 import { downloadCsv } from '../data/exportCsv';
-import { fid, week } from '../state/session';
+import { uid, week } from '../state/session';
 
 const DAY = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 const range = computed(() => {
@@ -39,7 +39,7 @@ const busy = ref(false);
 async function exportCsv() {
   busy.value = true;
   try {
-    await downloadCsv(fid());
+    await downloadCsv(uid());
   } finally {
     busy.value = false;
   }

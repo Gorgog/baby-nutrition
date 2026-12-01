@@ -15,8 +15,11 @@ const env = import.meta.env;
 // ловит vite.config.ts (ревью L4), чтобы установленное приложение не стучалось в localhost.
 export const useEmulators = env.VITE_USE_EMULATORS === '1' || (env.DEV && !env.VITE_FIREBASE_PROJECT_ID);
 
+// Демо-проект эмуляторов: по умолчанию demo-baby-nutrition; другой (VITE_EMULATOR_PROJECT) — свои данные в тех же
+// эмуляторах, когда ими пользуется ещё одна ветка (сид и тесты правил не стирают её данные).
+const demoProject = env.VITE_EMULATOR_PROJECT || 'demo-baby-nutrition';
 const config = useEmulators
-  ? { apiKey: 'demo-key', authDomain: 'demo-baby-nutrition.firebaseapp.com', projectId: 'demo-baby-nutrition', appId: 'demo' }
+  ? { apiKey: 'demo-key', authDomain: `${demoProject}.firebaseapp.com`, projectId: demoProject, appId: 'demo' }
   : {
       apiKey: env.VITE_FIREBASE_API_KEY,
       authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -45,7 +48,8 @@ export const functions = getFunctions(firebaseApp, 'europe-west1');
 
 if (useEmulators) {
   const host = location.hostname;
-  connectAuthEmulator(auth, `http://${host}:9099`, { disableWarnings: true });
+  // Свой эмулятор Auth (VITE_AUTH_EMULATOR_PORT): клиентский вход в эмуляторе не разделяется по проектам.
+  connectAuthEmulator(auth, `http://${host}:${env.VITE_AUTH_EMULATOR_PORT || 9099}`, { disableWarnings: true });
   connectFirestoreEmulator(db, host, 8080);
   connectFunctionsEmulator(functions, host, 5001);
 }

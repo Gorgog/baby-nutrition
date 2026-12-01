@@ -8,12 +8,12 @@ import * as repo from '../data/repo';
 import { downloadCsv } from '../data/exportCsv';
 import { dropPush } from '../push/push';
 import { applyTheme, theme, THEMES, type ThemeId } from '../theme/theme';
-import { fid, session } from '../state/session';
+import { uid, session } from '../state/session';
 
 const router = useRouter();
 const birth = computed({
-  get: () => session.family?.birthAt ?? new Date(),
-  set: (d: Date) => repo.setBirth(fid(), d)
+  get: () => session.birthAt ?? new Date(),
+  set: (d: Date) => repo.setBirth(uid(), d)
 });
 const themes = (Object.keys(THEMES) as ThemeId[]).map((id) => ({
   id,
@@ -26,7 +26,7 @@ async function exportCsv() {
   busy.value = true;
   csvError.value = '';
   try {
-    await downloadCsv(fid());
+    await downloadCsv(uid());
   } catch (e) {
     // Отмена «Поделиться» — не ошибка; без сети выгрузка не собирается (неполный файл хуже, чем никакого).
     if (!(e instanceof Error && e.name === 'AbortError'))
@@ -36,7 +36,7 @@ async function exportCsv() {
   }
 }
 async function out() {
-  await dropPush(fid());
+  await dropPush(uid());
   await repo.logOut();
   router.replace('/login');
 }

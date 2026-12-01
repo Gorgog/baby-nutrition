@@ -39,20 +39,20 @@ router.beforeEach(async (to) => {
   await whenReady();
   // Вошёл, но почту ещё не подтвердил — только экран подтверждения (BN-signup, строго).
   const waiting = !!session.uid && !session.verified;
-  const inside = !!session.uid && session.verified && !!session.family;
+  const inside = !!session.uid && session.verified;
   if (to.meta.verify) return waiting ? true : inside ? '/' : '/login';
   if (waiting) return '/verify';
   if (to.meta.open) return inside ? '/' : true;
   if (!inside) return '/login';
-  if (to.path !== '/welcome' && (!welcomed() || !session.family?.birthAt)) return '/welcome';
+  if (to.path !== '/welcome' && (!welcomed() || !session.birthAt)) return '/welcome';
   return true;
 });
 
 // Вход или выход сменили сессию, а маршрут остался прежним — перепроверить его теми же правилами.
-// Ключ — строкой: новый снимок той же семьи (дата рождения, оптимистичная правка) не должен перебивать
+// Ключ — строкой: новый снимок профиля (дата рождения, оптимистичная правка) не должен перебивать
 // идущий переход повторной проверкой (ревью H2: «Начать» на первом запуске уводило обратно на /welcome).
 watch(
-  () => `${session.ready}|${session.uid}|${session.verified}|${session.family?.id ?? ''}`,
+  () => `${session.ready}|${session.uid}|${session.verified}`,
   () => {
     const ready = session.ready;
     // Пока идёт первый переход (адрес ещё стартовый, без совпадений), проверку сделает он сам — не перебивать его.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Итог кормления: правка «выпил», начала и конца; напоминание обоим телефонам через 2/3 ч или своё время.
+// Итог кормления: правка «выпил», начала и конца; напоминание на телефоны аккаунта через 2/3 ч или своё время.
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Icon from '../components/Icon.vue';
@@ -8,7 +8,7 @@ import * as repo from '../data/repo';
 import { clock, hhmm } from '../domain/format';
 import { reminderTooFar } from '../domain/reminder';
 import type { FeedingEvent } from '../domain/types';
-import { fid, lastFeeding, now, session } from '../state/session';
+import { uid, lastFeeding, now, session } from '../state/session';
 
 type Choice = '2h' | '3h' | 'custom' | 'none';
 const route = useRoute();
@@ -28,16 +28,16 @@ function openEdit() {
 }
 function closeEdit() {
   const v = parseInt(typed.value, 10);
-  if (!Number.isNaN(v) && f.value) repo.updateFeeding(fid(), id, { ml: Math.max(0, Math.min(2000, v)) });
+  if (!Number.isNaN(v) && f.value) repo.updateFeeding(uid(), id, { ml: Math.max(0, Math.min(2000, v)) });
   editing.value = false;
 }
 const start = computed({
   get: () => f.value?.startAt ?? new Date(),
-  set: (d: Date) => repo.updateFeeding(fid(), id, { startAt: d })
+  set: (d: Date) => repo.updateFeeding(uid(), id, { startAt: d })
 });
 const end = computed({
   get: () => f.value?.endAt ?? new Date(),
-  set: (d: Date) => repo.updateFeeding(fid(), id, { endAt: d })
+  set: (d: Date) => repo.updateFeeding(uid(), id, { endAt: d })
 });
 const duration = computed(() => (f.value?.endAt ? clock(f.value.endAt.getTime() - f.value.startAt.getTime()) : '—'));
 
@@ -110,8 +110,8 @@ function save() {
   if (tooFar.value) return;
   if (writesReminder.value) {
     const at = dueAt(choice.value);
-    if (at && at.getTime() > Date.now()) repo.setReminder(fid(), at);
-    else repo.clearReminder(fid());
+    if (at && at.getTime() > Date.now()) repo.setReminder(uid(), at);
+    else repo.clearReminder(uid());
     try {
       localStorage.setItem(KEY, choice.value);
     } catch {
@@ -123,8 +123,8 @@ function save() {
 function remove() {
   if (confirm('Удалить это кормление?')) {
     // Удалили последнее кормление — напоминание было от него (ревью M3).
-    if (isLatest.value) repo.clearReminder(fid());
-    repo.deleteEvent(fid(), id);
+    if (isLatest.value) repo.clearReminder(uid());
+    repo.deleteEvent(uid(), id);
     router.replace('/');
   }
 }

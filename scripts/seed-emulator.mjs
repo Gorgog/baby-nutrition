@@ -1,5 +1,7 @@
-// Заполнить ЭМУЛЯТОРЫ синтетикой: два тестовых входа, семья, неделя записей, лекарства.
+// Заполнить ЭМУЛЯТОРЫ синтетикой: два независимых аккаунта. У mom — неделя записей, лекарства, напоминание;
+// у dad — только своя дата рождения (чужих записей он не видит: один аккаунт = свои данные, BN-account).
 // Запуск при поднятых эмуляторах: npm run seed. На прод не ходит: адреса эмуляторов задаются здесь же.
+// Демо-проект — GCLOUD_PROJECT (по умолчанию demo-baby-nutrition; пара к VITE_EMULATOR_PROJECT приложения).
 // Тестовые входы (только эмулятор): mom@example.test / dad@example.test, пароль test-pass-1.
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
 process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099';
@@ -8,11 +10,11 @@ const { initializeApp } = await import('firebase-admin/app');
 const { getAuth } = await import('firebase-admin/auth');
 const { getFirestore, Timestamp } = await import('firebase-admin/firestore');
 
-initializeApp({ projectId: 'demo-baby-nutrition' });
+initializeApp({ projectId: process.env.GCLOUD_PROJECT ?? 'demo-baby-nutrition' });
 const auth = getAuth();
 const db = getFirestore();
 const PASSWORD = 'test-pass-1';
-const FID = 'demo-family';
+const MOM = 'mom';
 
 async function user(uid, email) {
   try {
@@ -30,7 +32,10 @@ async function clear(path) {
 
 await user('mom', 'mom@example.test');
 await user('dad', 'dad@example.test');
-await Promise.all([clear(`families/${FID}/events`), clear(`families/${FID}/medicines`), clear(`families/${FID}/subscriptions`)]);
+await Promise.all(
+  ['mom', 'dad'].flatMap((uid) => ['events', 'medicines', 'subscriptions'].map((c) => clear(`users/${uid}/${c}`)))
+);
+await db.doc('reminders/dad').delete();
 
 const now = new Date();
 const at = (daysAgo, h, m) => {
@@ -38,10 +43,13 @@ const at = (daysAgo, h, m) => {
   return Timestamp.fromDate(d);
 };
 const birth = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 23, 9, 20);
-await db.doc(`families/${FID}`).set({ members: ['mom', 'dad'], birthAt: Timestamp.fromDate(birth), createdAt: Timestamp.now() });
+await db.doc(`users/${MOM}`).set({ birthAt: Timestamp.fromDate(birth) });
+await db
+  .doc('users/dad')
+  .set({ birthAt: Timestamp.fromDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 40, 14, 5)) });
 
 const batch = db.batch();
-const ev = () => db.collection(`families/${FID}/events`).doc();
+const ev = () => db.collection(`users/${MOM}/events`).doc();
 // Синтетический ритм: кормление каждые ~3 ч, объёмы 30–50 мл; сегодня — до текущего часа.
 const slots = [
   [0, 40],
@@ -64,7 +72,6 @@ for (let day = 6; day >= 0; day--) {
       startAt: start,
       endAt: end.toMillis() > Date.now() ? null : end,
       ml,
-      createdBy: i % 2 ? 'dad' : 'mom',
       updatedAt: Timestamp.now()
     });
   });
@@ -76,7 +83,7 @@ for (let day = 6; day >= 0; day--) {
     [20, 'pee']
   ]) {
     const t = at(day, h, 30);
-    if (t.toDate() <= now) batch.set(ev(), { type: 'diaper', startAt: t, kind, createdBy: 'mom', updatedAt: Timestamp.now() });
+    if (t.toDate() <= now) batch.set(ev(), { type: 'diaper', startAt: t, kind, updatedAt: Timestamp.now() });
   }
   const med = at(day, 11, 5);
   if (med.toDate() <= now)
@@ -86,23 +93,22 @@ for (let day = 6; day >= 0; day--) {
       name: 'Капли для животика',
       amount: 3,
       unit: 'капли',
-      createdBy: 'dad',
       updatedAt: Timestamp.now()
     });
 }
-batch.set(db.collection(`families/${FID}/medicines`).doc(), {
+batch.set(db.collection(`users/${MOM}/medicines`).doc(), {
   name: 'Капли для животика',
   usualAmount: 3,
   unit: 'капли',
   updatedAt: Timestamp.now()
 });
-batch.set(db.collection(`families/${FID}/medicines`).doc(), {
+batch.set(db.collection(`users/${MOM}/medicines`).doc(), {
   name: 'Витамин (пример)',
   usualAmount: 1,
   unit: 'капли',
   updatedAt: Timestamp.now()
 });
 await batch.commit();
-await db.doc(`reminders/${FID}`).set({ dueAt: Timestamp.fromMillis(Date.now() + 45 * 60_000), sentAt: null, setBy: 'mom' });
-console.log('эмулятор заполнен: семья', FID, '— входы mom@example.test / dad@example.test');
+await db.doc(`reminders/${MOM}`).set({ dueAt: Timestamp.fromMillis(Date.now() + 45 * 60_000), sentAt: null });
+console.log('эмулятор заполнен — входы mom@example.test (неделя записей) / dad@example.test (пусто)');
 process.exit(0);

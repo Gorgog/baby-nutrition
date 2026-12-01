@@ -1,24 +1,25 @@
-// Регрессия по находкам ревью BN-v1 и регистрации BN-signup — браузер против эмуляторов (синтетика), без скринов.
+// Регрессия по находкам ревью BN-v1, регистрации BN-signup и аккаунта без семьи BN-account — браузер против эмуляторов (синтетика), без скринов.
 // Нужны: npm run emulators, npm run dev (:5173). Сценарий сам пересеивает данные (scripts/seed-emulator.mjs).
 // usage: node scripts/regress.mjs   → «ok N из N» или список упавших, код выхода 1.
+// Свои данные в общих эмуляторах: GCLOUD_PROJECT=<demo-id> APP_URL=<Vite с VITE_EMULATOR_PROJECT=<demo-id>>.
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
 process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 const APP = process.env.APP_URL ?? 'http://localhost:5173';
-const FID = 'demo-family';
-initializeApp({ projectId: 'demo-baby-nutrition' });
+const MOM = 'mom';
+initializeApp({ projectId: process.env.GCLOUD_PROJECT ?? 'demo-baby-nutrition' });
 const db = getFirestore();
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const results = [];
 
 const seed = () => execFileSync('node', ['scripts/seed-emulator.mjs'], { stdio: 'ignore' });
 const running = async () =>
-  (await db.collection(`families/${FID}/events`).where('type', '==', 'feeding').get()).docs.filter(
+  (await db.collection(`users/${MOM}/events`).where('type', '==', 'feeding').get()).docs.filter(
     (d) => d.get('endAt') === null
   );
 
@@ -71,9 +72,9 @@ await check('H1 перезагрузка /feeding — одно кормлени�
   await p.context().close();
 });
 
-// H2: первый запуск на семье без даты рождения — «Начать» с первого нажатия.
+// H2: первый запуск на аккаунте без даты рождения — «Начать» с первого нажатия.
 await check('H2 первый запуск без birthAt — «Начать» с первого раза', async () => {
-  await db.doc(`families/${FID}`).update({ birthAt: null });
+  await db.doc(`users/${MOM}`).update({ birthAt: FieldValue.delete() });
   const p = await page('mom@example.test', { welcomed: false });
   await p.getByText('Настроим за минуту').waitFor();
   await p.getByLabel('Дата').fill('2026-11-07');
@@ -84,10 +85,10 @@ await check('H2 первый запуск без birthAt — «Начать» с
   await p.context().close();
 });
 
-// M1: два одновременных старта — после «Закончить» на одном телефоне идущего кормления не остаётся.
+// M1: два телефона одного аккаунта стартуют одновременно — после «Закончить» на одном идущего кормления не остаётся.
 await check('M1 два старта одновременно — фантом не висит', async () => {
   const a = await page('mom@example.test');
-  const b = await page('dad@example.test');
+  const b = await page('mom@example.test');
   await Promise.all([a, b].map((p) => p.getByRole('heading', { name: 'Сегодня' }).waitFor()));
   await Promise.all([a, b].map((p) => p.getByRole('link', { name: /Начать кормление/ }).click()));
   await Promise.all([a, b].map((p) => p.getByText('Кормление идёт').waitFor()));
@@ -105,7 +106,7 @@ await check('M1 два старта одновременно — фантом н
 // M1 (2-й круг): два старта одновременно, на одном «Отменить» — двойник второго телефона не остаётся фантомом.
 await check('M1b два старта, «Отменить» — фантом не висит', async () => {
   const a = await page('mom@example.test');
-  const b = await page('dad@example.test');
+  const b = await page('mom@example.test');
   await Promise.all([a, b].map((p) => p.getByRole('heading', { name: 'Сегодня' }).waitFor()));
   await Promise.all([a, b].map((p) => p.getByRole('link', { name: /Начать кормление/ }).click()));
   await Promise.all([a, b].map((p) => p.getByText('Кормление идёт').waitFor()));
@@ -122,17 +123,17 @@ await check('M1b два старта, «Отменить» — фантом не
 await check('M2 «Сохранить» без изменений — напоминание то же', async () => {
   const p = await page();
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
-  const last = (await db.collection(`families/${FID}/events`).where('type', '==', 'feeding').get()).docs
+  const last = (await db.collection(`users/${MOM}/events`).where('type', '==', 'feeding').get()).docs
     .filter((d) => d.get('endAt'))
     .sort((x, y) => y.get('endAt').toMillis() - x.get('endAt').toMillis())[0];
   const due = Timestamp.fromMillis(last.get('endAt').toMillis() + 120 * 60_000);
-  await db.doc(`reminders/${FID}`).set({ dueAt: due, sentAt: null, setBy: 'dad' });
+  await db.doc(`reminders/${MOM}`).set({ dueAt: due, sentAt: null });
   await p.evaluate(() => localStorage.setItem('bn-reminder-choice', 'none'));
   await p.goto(`${APP}/feeding/${last.id}/done`);
   await p.getByText('Кормление записано').waitFor();
   await p.getByRole('button', { name: /Сохранить/ }).click();
   await p.waitForTimeout(1000);
-  const r = await db.doc(`reminders/${FID}`).get();
+  const r = await db.doc(`reminders/${MOM}`).get();
   expect(
     r.exists && r.get('dueAt').toMillis() === due.toMillis(),
     `напоминание изменилось: ${r.exists ? r.get('dueAt').toDate().toISOString() : 'удалено'}`
@@ -144,29 +145,27 @@ await check('M2 «Сохранить» без изменений — напом�
 await check('M3 начало кормления снимает напоминание', async () => {
   const p = await page();
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
-  expect((await db.doc(`reminders/${FID}`).get()).exists, 'нет напоминания в сиде');
+  expect((await db.doc(`reminders/${MOM}`).get()).exists, 'нет напоминания в сиде');
   await p.getByRole('link', { name: /Начать кормление/ }).click();
   await p.getByText('Кормление идёт').waitFor();
   await p.waitForTimeout(1000);
-  expect(!(await db.doc(`reminders/${FID}`).get()).exists, 'напоминание осталось');
+  expect(!(await db.doc(`reminders/${MOM}`).get()).exists, 'напоминание осталось');
   await p.context().close();
 });
 
-// Регистрация открыта (BN-signup): новый аккаунт сам получает семью из одного после подтверждения почты.
+// Регистрация открыта (BN-signup), семьи нет (BN-account): новый аккаунт сразу пользуется приложением,
+// профиль users/{uid} появляется с первой датой рождения.
 async function dropUser(email) {
   try {
     const u = await getAuth().getUserByEmail(email);
     await getAuth().deleteUser(u.uid);
-    await db.doc(`families/${u.uid}`).delete();
+    await db.doc(`users/${u.uid}`).delete();
   } catch {
     /* не было */
   }
 }
 
-await check('S1 регистрация → «Подтвердите почту» → подтвердил → первый запуск, своя семья', async () => {
-  const email = 'new-parent@example.test';
-  await dropUser(email);
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
+async function register(ctx, email) {
   const p = await ctx.newPage();
   await p.goto(APP + '/login');
   await p.getByRole('button', { name: 'Создать аккаунт' }).click();
@@ -174,9 +173,16 @@ await check('S1 регистрация → «Подтвердите почту»
   await p.getByLabel('Пароль').fill('test-pass-1');
   await p.getByRole('button', { name: 'Создать аккаунт' }).click();
   await p.getByRole('heading', { name: 'Подтвердите почту' }).waitFor();
+  return p;
+}
+
+await check('S1 регистрация → «Подтвердите почту» → подтвердил → первый запуск → свои записи', async () => {
+  const email = 'new-parent@example.test';
+  await dropUser(email);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
+  const p = await register(ctx, email);
   expect(await p.getByText(email).isVisible(), 'на экране нет почты');
   const u = await getAuth().getUserByEmail(email);
-  expect(!(await db.doc(`families/${u.uid}`).get()).exists, 'семья создана до подтверждения');
   // Не подтвердил — не пускает.
   await p.getByRole('button', { name: 'Я подтвердил(а)' }).click();
   await p.getByText('ещё не подтверждена').waitFor();
@@ -186,8 +192,16 @@ await check('S1 регистрация → «Подтвердите почту»
   await getAuth().updateUser(u.uid, { emailVerified: true });
   await p.getByRole('button', { name: 'Я подтвердил(а)' }).click();
   await p.waitForURL('**/welcome', { timeout: 10000 });
-  const fam = await db.doc(`families/${u.uid}`).get();
-  expect(fam.exists && JSON.stringify(fam.get('members')) === JSON.stringify([u.uid]), 'нет своей семьи из одного');
+  await p.getByLabel('Дата').fill('2026-11-07');
+  await p.getByLabel('Время').fill('09:20');
+  await p.getByRole('button', { name: 'Начать' }).click();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.getByRole('link', { name: /Подгузник/ }).click();
+  await p.getByRole('button', { name: /Пописал/ }).click();
+  await p.waitForTimeout(1500);
+  const prof = await db.doc(`users/${u.uid}`).get();
+  expect(prof.exists && prof.get('birthAt'), 'нет профиля с датой рождения');
+  expect((await db.collection(`users/${u.uid}/events`).get()).size === 1, 'запись подгузника не легла в свой аккаунт');
   await ctx.close();
   await dropUser(email);
 });
@@ -205,9 +219,9 @@ await check('S2 вход неподтверждённым — только эк�
   await p.getByLabel('Почта').fill(email);
   await p.getByLabel('Пароль').fill('test-pass-1');
   await p.getByRole('button', { name: 'Войти' }).click();
-  // Новый аккаунт без даты рождения — первый запуск (своя семья создана при входе).
+  // Новый аккаунт без даты рождения — первый запуск; ничего заранее не создаётся.
   await p.waitForURL('**/welcome', { timeout: 10000 });
-  expect((await db.doc(`families/${u.uid}`).get()).exists, 'нет своей семьи');
+  expect(!(await db.doc(`users/${u.uid}`).get()).exists, 'профиль создан без даты рождения');
   await p.context().close();
   await dropUser(email);
 });
@@ -216,42 +230,34 @@ await check('S4 подтвердил почту, приложение перез
   const email = 'reload-after-verify@example.test';
   await dropUser(email);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
-  const p = await ctx.newPage();
-  await p.goto(APP + '/login');
-  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
-  await p.getByLabel('Почта').fill(email);
-  await p.getByLabel('Пароль').fill('test-pass-1');
-  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
-  await p.getByRole('heading', { name: 'Подтвердите почту' }).waitFor();
+  const p = await register(ctx, email);
   const u = await getAuth().getUserByEmail(email);
   await getAuth().updateUser(u.uid, { emailVerified: true });
   // Человек открыл ссылку в Почте, PWA выгрузилась и стартует заново — кнопку «Я подтвердил(а)» не нажимал.
   await p.reload();
   await p.waitForURL('**/welcome', { timeout: 10000 });
-  expect((await db.doc(`families/${u.uid}`).get()).exists, 'семья не создана');
+  expect(!(await p.getByText('Не удалось загрузить данные').isVisible()), 'ошибка загрузки после подтверждения');
   await ctx.close();
   await dropUser(email);
 });
 
-await check('S5 сервер не принял семью за 15 с — видимая ошибка, а не тихий вход с мёртвыми подписками (2-й круг, HIGH-1)', async () => {
-  const email = 'slow-write@example.test';
-  await dropUser(email);
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
-  const p = await ctx.newPage();
-  await p.goto(APP + '/login');
-  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
-  await p.getByLabel('Почта').fill(email);
-  await p.getByLabel('Пароль').fill('test-pass-1');
-  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
-  await p.getByRole('heading', { name: 'Подтвердите почту' }).waitFor();
-  const u = await getAuth().getUserByEmail(email);
-  await getAuth().updateUser(u.uid, { emailVerified: true });
-  await ctx.route(/Firestore\/Write\//, (r) => r.abort());
-  await p.getByRole('button', { name: 'Я подтвердил(а)' }).click();
-  await p.getByText('Не удалось загрузить данные').waitFor({ timeout: 25000 });
-  expect(!/\/welcome$|\/$/.test(new URL(p.url()).pathname), 'пустили внутрь без семьи на сервере');
-  await ctx.close();
-  await dropUser(email);
+await check('S5 два аккаунта не видят записей друг друга (BN-account)', async () => {
+  await db.collection(`users/${MOM}/events`).add({
+    type: 'medicine',
+    startAt: Timestamp.now(),
+    name: 'Метка только у mom',
+    amount: 1,
+    unit: 'мл',
+    updatedAt: Timestamp.now()
+  });
+  const mom = await page('mom@example.test');
+  await mom.getByText('Метка только у mom').first().waitFor();
+  const dad = await page('dad@example.test');
+  await dad.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await dad.waitForTimeout(1500);
+  expect((await dad.getByText('Метка только у mom').count()) === 0, 'dad видит запись mom');
+  await mom.context().close();
+  await dad.context().close();
 });
 
 await check('S3 занятая почта и «Забыли пароль?» — понятные ответы', async () => {

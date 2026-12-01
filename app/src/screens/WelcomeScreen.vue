@@ -1,17 +1,17 @@
 <script setup lang="ts">
-// Первый запуск на телефоне: дата и время рождения (общие для семьи) и разрешение уведомлений (на этот телефон).
+// Первый запуск на телефоне: дата и время рождения (общие для аккаунта) и разрешение уведомлений (на этот телефон).
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import PushCard from '../components/PushCard.vue';
 import Icon from '../components/Icon.vue';
 import * as repo from '../data/repo';
 import { babyAge, plural } from '../domain/age';
-import { fid, now, session } from '../state/session';
+import { uid, now, session } from '../state/session';
 import { markWelcomed } from '../state/welcome';
 
 const router = useRouter();
 const pad = (n: number) => String(n).padStart(2, '0');
-const b = session.family?.birthAt;
+const b = session.birthAt;
 const date = ref(b ? `${b.getFullYear()}-${pad(b.getMonth() + 1)}-${pad(b.getDate())}` : '');
 const time = ref(b ? `${pad(b.getHours())}:${pad(b.getMinutes())}` : '');
 const birth = computed(() => {
@@ -27,10 +27,10 @@ const ageText = computed(() => {
 
 function start() {
   if (!birth.value) return;
-  const old = session.family?.birthAt?.getTime();
-  if (old !== birth.value.getTime()) repo.setBirth(fid(), birth.value);
-  // Снимок семьи с новой датой приходит позже перехода — без этого роутер вернул бы на /welcome (ревью H2).
-  if (session.family) session.family = { ...session.family, birthAt: birth.value };
+  const old = session.birthAt?.getTime();
+  if (old !== birth.value.getTime()) repo.setBirth(uid(), birth.value);
+  // Снимок профиля с новой датой приходит позже перехода — без этого роутер вернул бы на /welcome (ревью H2).
+  session.birthAt = birth.value;
   markWelcomed();
   router.replace('/');
 }

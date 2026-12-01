@@ -10,10 +10,10 @@ import './theme/base.css';
 applyTheme(theme.value);
 startSession();
 
-// При каждом входе в семью — обновить пуш-подписку этого телефона (могла смениться или протухнуть).
+// При каждом входе подтверждённым аккаунтом — обновить пуш-подписку этого телефона (могла смениться или протухнуть).
 watch(
-  () => session.family?.id,
-  (id) => id && void refreshPush(id)
+  () => (session.ready && session.verified ? session.uid : ''),
+  (uid) => uid && void refreshPush(uid)
 );
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) registerSW({ immediate: true });

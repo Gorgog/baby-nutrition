@@ -2,8 +2,8 @@
 import { toCsv } from '../domain/csv';
 import { allEvents } from './repo';
 
-export async function downloadCsv(fid: string) {
-  const csv = toCsv(await allEvents(fid));
+export async function downloadCsv(uid: string) {
+  const csv = toCsv(await allEvents(uid));
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const name = `kormleniya-${new Date().toISOString().slice(0, 10)}.csv`;
   const file = new File([blob], name, { type: blob.type });

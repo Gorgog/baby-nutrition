@@ -32,9 +32,9 @@ function sender(): PushSender {
   };
 }
 
-async function familySubscriptions(fid: string): Promise<StoredSubscription[]> {
-  const snap = await db.collection('families').doc(fid).collection('subscriptions').get();
-  return snap.docs.map((d) => ({ id: d.id, uid: d.get('uid'), endpoint: d.get('endpoint'), keys: d.get('keys') }));
+async function userSubscriptions(uid: string): Promise<StoredSubscription[]> {
+  const snap = await db.collection('users').doc(uid).collection('subscriptions').get();
+  return snap.docs.map((d) => ({ id: d.id, endpoint: d.get('endpoint'), keys: d.get('keys') }));
 }
 
 const store: ReminderStore = {
@@ -42,10 +42,10 @@ const store: ReminderStore = {
     const snap = await db.collection('reminders').where('dueAt', '<=', Timestamp.fromDate(now)).get();
     return snap.docs
       .filter((d) => !d.get('sentAt'))
-      .map((d) => ({ fid: d.id, dueAt: (d.get('dueAt') as Timestamp).toDate(), attempts: Number(d.get('attempts') ?? 0) }));
+      .map((d) => ({ uid: d.id, dueAt: (d.get('dueAt') as Timestamp).toDate(), attempts: Number(d.get('attempts') ?? 0) }));
   },
-  async claim(fid, now, attempts) {
-    const ref = db.collection('reminders').doc(fid);
+  async claim(uid, now, attempts) {
+    const ref = db.collection('reminders').doc(uid);
     return db.runTransaction(async (tx) => {
       const d = await tx.get(ref);
       if (!d.exists || d.get('sentAt')) return false;
@@ -55,16 +55,16 @@ const store: ReminderStore = {
       return true;
     });
   },
-  async release(fid) {
+  async release(uid) {
     // Документ мог исчезнуть (клиент снял напоминание) — тогда и повторять нечего.
-    const ref = db.collection('reminders').doc(fid);
+    const ref = db.collection('reminders').doc(uid);
     await db.runTransaction(async (tx) => {
       if ((await tx.get(ref)).exists) tx.update(ref, { sentAt: null });
     });
   },
-  subscriptions: familySubscriptions,
-  async deleteSubscription(fid, id) {
-    await db.collection('families').doc(fid).collection('subscriptions').doc(id).delete();
+  subscriptions: userSubscriptions,
+  async deleteSubscription(uid, id) {
+    await db.collection('users').doc(uid).collection('subscriptions').doc(id).delete();
   }
 };
 
@@ -72,21 +72,16 @@ export const sendDueReminders = onSchedule(
   { schedule: 'every 1 minutes', region: REGION, secrets: [VAPID_PRIVATE_KEY], retryCount: 0, timeoutSeconds: 50 },
   async () => {
     const r = await processDueReminders(store, sender(), new Date(), APP_URL.value());
-    if (r.families) console.log('напоминания', r);
+    if (r.users) console.log('напоминания', r);
   }
 );
 
-/** «Прислать тестовый пуш» — только на свои телефоны вызывающего. */
+/** «Прислать тестовый пуш» — на телефоны своего аккаунта; данные аккаунта — только после подтверждения почты. */
 export const sendTestPush = onCall({ region: REGION, secrets: [VAPID_PRIVATE_KEY] }, async (req) => {
   const uid = req.auth?.uid;
-  const fid = String((req.data as { fid?: unknown })?.fid ?? '');
   if (!uid) throw new HttpsError('unauthenticated', 'Нужно войти');
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(fid)) throw new HttpsError('invalid-argument', 'Нет семьи');
-  const fam = await db.collection('families').doc(fid).get();
-  if (!fam.exists || !(fam.get('members') as string[] | undefined)?.includes(uid)) {
-    throw new HttpsError('permission-denied', 'Не участник семьи');
-  }
-  const mine = (await familySubscriptions(fid)).filter((s) => s.uid === uid);
+  if (req.auth?.token.email_verified !== true) throw new HttpsError('permission-denied', 'Почта не подтверждена');
+  const mine = await userSubscriptions(uid);
   const payload = {
     web_push: 8030,
     notification: {
@@ -96,6 +91,6 @@ export const sendTestPush = onCall({ region: REGION, secrets: [VAPID_PRIVATE_KEY
       tag: 'test'
     }
   };
-  const res = await sendToAll(store, sender(), fid, mine, payload);
+  const res = await sendToAll(store, sender(), uid, mine, payload);
   return { sent: res.sent };
 });
