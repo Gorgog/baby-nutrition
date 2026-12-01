@@ -5,6 +5,7 @@
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
 process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -236,7 +237,17 @@ await check('S4 подтвердил почту, приложение перез
   // Человек открыл ссылку в Почте, PWA выгрузилась и стартует заново — кнопку «Я подтвердил(а)» не нажимал.
   await p.reload();
   await p.waitForURL('**/welcome', { timeout: 10000 });
-  expect(!(await p.getByText('Не удалось загрузить данные').isVisible()), 'ошибка загрузки после подтверждения');
+  // Запись ляжет на сервер, только если токен обновлён (email_verified: true) — иначе правила отклонят.
+  await p.getByLabel('Дата').fill('2026-11-07');
+  await p.getByLabel('Время').fill('09:20');
+  await p.getByRole('button', { name: 'Начать' }).click();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  let prof;
+  for (let i = 0; i < 20 && !prof?.exists; i++) {
+    await p.waitForTimeout(250);
+    prof = await db.doc(`users/${u.uid}`).get();
+  }
+  expect(prof.exists && prof.get('birthAt'), 'дата рождения не легла на сервер — токен не обновлён');
   await ctx.close();
   await dropUser(email);
 });
@@ -258,6 +269,37 @@ await check('S5 два аккаунта не видят записей друг 
   expect((await dad.getByText('Метка только у mom').count()) === 0, 'dad видит запись mom');
   await mom.context().close();
   await dad.context().close();
+});
+
+// Правила отклонили подписки (токен, невыкатанные правила, сбой) — видимая ошибка и «Повторить», а не тихий
+// «Первый запуск» с отключёнными подписками (ревью BN-account MEDIUM-1).
+async function putRules(content) {
+  const host = process.env.FIRESTORE_EMULATOR_HOST;
+  const project = process.env.GCLOUD_PROJECT ?? 'demo-baby-nutrition';
+  const r = await fetch(`http://${host}/emulator/v1/projects/${project}:securityRules`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content }] } })
+  });
+  if (!r.ok) throw new Error(`правила не загрузились: ${r.status}`);
+}
+const RULES = readFileSync('firestore.rules', 'utf8');
+
+await check('S6 подписки отклонены — «Не удалось загрузить» и «Повторить», а не первый запуск', async () => {
+  await putRules("rules_version = '2';\nservice cloud.firestore { match /databases/{d}/documents { match /{p=**} { allow read, write: if false; } } }");
+  try {
+    const p = await page('mom@example.test', { welcomed: false });
+    await p.getByText('Не удалось загрузить данные').waitFor({ timeout: 15000 });
+    await p.waitForTimeout(2000);
+    expect(await p.getByText('Не удалось загрузить данные').isVisible(), 'ошибка загрузки пропала');
+    expect(!(await p.getByText('Настроим за минуту').isVisible()), 'при ошибке загрузки показан первый запуск');
+    await putRules(RULES);
+    await p.getByRole('button', { name: 'Повторить' }).click();
+    await p.getByText('Настроим за минуту').waitFor({ timeout: 15000 });
+    await p.context().close();
+  } finally {
+    await putRules(RULES);
+  }
 });
 
 await check('S3 занятая почта и «Забыли пароль?» — понятные ответы', async () => {
