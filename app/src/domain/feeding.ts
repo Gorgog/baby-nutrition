@@ -25,19 +25,23 @@ export function pauseBreast(f: FeedingEvent, now: Date) {
   return { breastSec: breastSecs(f, now), breastSince: null };
 }
 
-/** «Засечь время» / «Продолжить»: счёт идёт дальше от накопленного. */
-export function resumeBreast(now: Date) {
-  return { breastSince: now };
+/**
+ * «Засечь время» / «Продолжить»: счёт идёт дальше от накопленного. Накопленное передаётся как есть — база сверит
+ * его со своим и отклонит «Засечь» по чужому снимку из офлайн-очереди (3-й круг ревью M2).
+ */
+export function resumeBreast(now: Date, banked: number) {
+  return { breastSec: banked, breastSince: now };
 }
 
 /**
- * Нажатие «Засечь / Продолжить» (run) или «Стоп» / уход с вкладки (!run) по свежему состоянию записи с сервера:
- * снимок второго телефона мог устареть (ревью M1). null — писать нечего: уже идёт, уже пауза или кормление закончено.
+ * Нажатие «Засечь / Продолжить» (run) или «Стоп» / уход с вкладки (!run) по снимку телефона. null — писать нечего:
+ * уже идёт, уже пауза или кормление закончено. `endAt: null` — «кормление идёт»: снимок мог устареть, и по уже
+ * законченной записи база такую запись отклонит (снять конец нельзя). Прочие устаревшие снимки отсекают правила.
  */
 export function breastIntent(f: FeedingEvent, run: boolean, now: Date) {
   if (f.endAt) return null;
-  if (run) return f.breastSince ? null : resumeBreast(now);
-  return f.breastSince ? pauseBreast(f, now) : null;
+  if (run) return f.breastSince ? null : { ...resumeBreast(now, f.breastSec ?? 0), endAt: null };
+  return f.breastSince ? { ...pauseBreast(f, now), endAt: null } : null;
 }
 
 /** «Закончить»: конец кормления; идущий таймер останавливается этим же моментом. */

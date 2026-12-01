@@ -57,8 +57,10 @@ service cloud.firestore {
 
     // Таймер груди в общей записи (BN-feeding): телефон пишет сразу по своему снимку (экран отвечает мгновенно, работает
     // офлайн), а запись по устаревшему снимку второго телефона база отклоняет — SDK откатит её, экран покажет правду.
-    // Пока кормление идёт: «Продолжить» — только с паузы; «Стоп» — только идущего таймера и не больше, чем прошло
-    // по часам сервера (запас 5 мин — расхождение часов телефона). Законченное кормление правится руками свободно.
+    // Конец кормления не снимают: «Засечь» и «Стоп» пишут endAt: null — по уже законченному кормлению их отклонит.
+    // Пока кормление идёт: «Продолжить» — только с паузы и с тем же накопленным (не по чужому снимку из офлайн-очереди);
+    // «Стоп» — только идущего таймера и не меньше накопленного. Верхней границы по часам сервера нет: телефон со
+    // спешащими часами иначе не смог бы поставить паузу (3-й круг ревью M1). Законченное правится руками свободно.
     function breastUpdateOk() {
       let o = resource.data;
       let n = request.resource.data;
@@ -67,12 +69,11 @@ service cloud.firestore {
       let oSec = o.get('breastSec', 0);
       let nSec = n.get('breastSec', 0);
       return o.type != 'feeding'
-        || o.get('endAt', null) != null
-        || (nSince == oSince && nSec == oSec)
-        || (oSince == null && nSince != null && nSec == oSec)
-        || (oSince != null && nSince == null
-          && nSec >= oSec
-          && nSec <= oSec + (request.time - oSince).seconds() + 300);
+        || (o.get('endAt', null) != null && n.get('endAt', null) != null)
+        || (o.get('endAt', null) == null && (
+          (nSince == oSince && nSec == oSec)
+          || (oSince == null && nSince != null && nSec == oSec)
+          || (oSince != null && nSince == null && nSec >= oSec)));
     }
 
     match /users/{uid} {

@@ -233,7 +233,8 @@ export function setBreastRunning(uid: string, local: FeedingEvent, run: boolean)
  */
 export function finishFeeding(uid: string, local: FeedingEvent, at: Date) {
   const { endAt, ...breast } = finishPatch(local, at);
-  if ('breastSince' in breast) updateFeeding(uid, local.id, breast);
+  // Пауза — ещё «кормление идёт» (endAt: null): закончил ли его уже второй телефон, проверят правила.
+  if ('breastSince' in breast) updateFeeding(uid, local.id, { ...breast, endAt: null });
   updateFeeding(uid, local.id, { endAt });
 }
 

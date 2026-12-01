@@ -31,7 +31,8 @@ const kind = computed<BottleKind>(() => (f.value ? bottleKindOf(f.value) : 'milk
 /** Что стояло в поле при открытии: не меняли — не пишем (секунды не теряются, ревью L1). */
 let typedFrom = '';
 function openEdit(what: 'ml' | 'breast') {
-  typed.value = what === 'ml' ? String(f.value?.ml ?? '') : String(Math.floor(bsec.value / 60));
+  // «<1 мин» — поле пустое: закрыли без ввода — ничего не пишем, ввели 0 — обнуляем (3-й круг ревью L1).
+  typed.value = what === 'ml' ? String(f.value?.ml ?? '') : bsec.value < 60 ? '' : String(Math.floor(bsec.value / 60));
   typedFrom = typed.value;
   editing.value = what;
 }
@@ -39,9 +40,9 @@ function closeEdit() {
   const v = parseInt(typed.value, 10);
   if (!Number.isNaN(v) && f.value) {
     if (editing.value === 'ml') repo.updateFeeding(uid(), id, { ml: Math.max(0, Math.min(2000, v)) });
-    // Минуты не меняли — секунды не теряем (12,5 мин не станут 12, ревью L1); 0 при «<1 мин» — обнулить
-    // (проверка правок N3). Правка останавливает таймер, если он вдруг ещё шёл (запись со второго телефона).
-    else if (typed.value !== typedFrom || (v === 0 && bsec.value > 0))
+    // Минуты не меняли — секунды не теряем (12,5 мин не станут 12, ревью L1). Правка останавливает таймер, если он
+    // вдруг ещё шёл (запись со второго телефона).
+    else if (typed.value !== typedFrom)
       repo.updateFeeding(uid(), id, { breastSec: Math.max(0, Math.min(1440, v)) * 60, breastSince: null });
   }
   editing.value = '';
