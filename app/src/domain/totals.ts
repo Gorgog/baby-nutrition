@@ -1,22 +1,27 @@
 import { addDays, sameDay, startOfDay } from './day';
+import { breastSecs } from './feeding';
 import type { DiaryEvent, FeedingEvent } from './types';
 
 export interface DayTotals {
   feedings: number;
+  /** Мл из бутылочки. */
   ml: number;
+  /** Секунды у груди, с идущим таймером на момент `now`. */
+  breastSec: number;
   poop: number;
   pee: number;
   medicines: number;
 }
 
 /** Итоги календарного дня, в который попадает `day`. Событие относится к дню своего начала. */
-export function dayTotals(events: readonly DiaryEvent[], day: Date): DayTotals {
-  const t: DayTotals = { feedings: 0, ml: 0, poop: 0, pee: 0, medicines: 0 };
+export function dayTotals(events: readonly DiaryEvent[], day: Date, now: Date = new Date()): DayTotals {
+  const t: DayTotals = { feedings: 0, ml: 0, breastSec: 0, poop: 0, pee: 0, medicines: 0 };
   for (const e of events) {
     if (!sameDay(e.startAt, day)) continue;
     if (e.type === 'feeding') {
       t.feedings++;
       t.ml += e.ml;
+      t.breastSec += breastSecs(e, now);
     } else if (e.type === 'medicine') {
       t.medicines++;
     } else {
@@ -32,11 +37,11 @@ export interface WeekDay extends DayTotals {
 }
 
 /** Итоги по дням за `days` суток, последний элемент — день `today`. */
-export function weekByDay(events: readonly DiaryEvent[], today: Date, days = 7): WeekDay[] {
+export function weekByDay(events: readonly DiaryEvent[], today: Date, days = 7, now: Date = today): WeekDay[] {
   const end = startOfDay(today);
   return Array.from({ length: days }, (_, i) => {
     const date = addDays(end, i - (days - 1));
-    return { date, ...dayTotals(events, date) };
+    return { date, ...dayTotals(events, date, now) };
   });
 }
 
@@ -60,7 +65,10 @@ export function feedingInProgress(events: readonly DiaryEvent[]): FeedingEvent |
   return best;
 }
 
-/** Пустые идущие кормления, начатые в пределах 10 минут от `kept`: двойники от одновременного «Начать» на двух телефонах. */
+/**
+ * Пустые идущие кормления (без мл и без засечённой груди), начатые в пределах 10 минут от `kept`: двойники от
+ * одновременного «Начать» на двух телефонах.
+ */
 export function duplicateRunning(events: readonly DiaryEvent[], kept: FeedingEvent): FeedingEvent[] {
   const WINDOW = 10 * 60_000;
   return events.filter(
@@ -69,6 +77,8 @@ export function duplicateRunning(events: readonly DiaryEvent[], kept: FeedingEve
       e.id !== kept.id &&
       e.endAt === null &&
       e.ml === 0 &&
+      !(e.breastSec ?? 0) &&
+      !e.breastSince &&
       Math.abs(e.startAt.getTime() - kept.startAt.getTime()) <= WINDOW
   );
 }

@@ -1,37 +1,81 @@
 <script setup lang="ts">
-// Кормление идёт: начало ставится само, выпито — одно общее число (порции не храним, решение design-v1).
+// Кормление идёт (дизайн Б2, BN-feeding): одна запись — грудь (таймер в базе) и бутылочка (мл, молоко или смесь).
+// Смена вкладки ставит таймер груди на паузу и ничего не обнуляет; мл бутылочки остаются в записи.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import BackHeader from '../components/BackHeader.vue';
 import Icon from '../components/Icon.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
+import {
+  bottleKindOf,
+  breastSecs,
+  defaultTab,
+  liveSummary,
+  openTab,
+  pauseBreast,
+  resumeBreast,
+  type FeedTab
+} from '../domain/feeding';
 import { hhmm, stopwatch } from '../domain/format';
 import { duplicateRunning } from '../domain/totals';
-import { uid, now, runningFeeding, session } from '../state/session';
+import type { BottleKind } from '../domain/types';
+import { uid, now, lastFeeding, runningFeeding, session } from '../state/session';
 
 const router = useRouter();
 const STEPS = [1, 5, 10, 20, 40, 50];
 const editing = ref(false);
 const typed = ref('');
+const tab = ref<FeedTab>('breast');
 
 // Экран открывается только после первого снимка записей (session.ready, ревью H1): идущее кормление уже видно,
 // второе не заводится. Новое кормление снимает старое напоминание — иначе «пора кормить» придёт посреди него (M3).
+// Вкладка и вид бутылочки по умолчанию — то, чем кормили в прошлый раз.
 onMounted(() => {
-  if (runningFeeding.value || !session.uid) return;
-  repo.startFeeding(uid(), new Date());
+  if (!session.uid) return;
+  if (runningFeeding.value) {
+    tab.value = openTab(runningFeeding.value, lastFeeding.value);
+    return;
+  }
+  const d = defaultTab(lastFeeding.value);
+  tab.value = d.tab;
+  repo.startFeeding(uid(), new Date(), d.bottleKind);
   repo.clearReminder(uid());
 });
 
 const feeding = computed(() => runningFeeding.value);
 const ml = computed(() => feeding.value?.ml ?? 0);
+const kind = computed<BottleKind>(() => (feeding.value ? bottleKindOf(feeding.value) : 'milk'));
 const elapsed = computed(() =>
   feeding.value ? stopwatch((now.value.getTime() - feeding.value.startAt.getTime()) / 1000) : '00:00'
 );
+const bsec = computed(() => (feeding.value ? breastSecs(feeding.value, now.value) : 0));
+const running = computed(() => !!feeding.value?.breastSince);
+const summary = computed(() => (feeding.value ? liveSummary(feeding.value, now.value) : ''));
+const breastHint = computed(() =>
+  running.value
+    ? 'засекаем — грудь можно менять, не трогая кнопку'
+    : bsec.value
+      ? 'на паузе — нажмите «Продолжить», счёт пойдёт дальше'
+      : 'нажмите, когда малыш взял грудь'
+);
+const breastCta = computed(() => (running.value ? 'Стоп' : bsec.value ? 'Продолжить' : 'Засечь время'));
 
-function setMl(v: number) {
+function patch(p: repo.FeedingPatch) {
+  if (feeding.value) repo.updateFeeding(uid(), feeding.value.id, p);
+}
+function pickTab(t: FeedTab) {
+  // Уход с груди при идущем таймере — пауза; накопленное время остаётся в записи.
+  if (t !== 'breast' && feeding.value && running.value) patch(pauseBreast(feeding.value, new Date()));
+  editing.value = false;
+  tab.value = t;
+}
+function toggleBreast() {
   if (!feeding.value) return;
-  repo.updateFeeding(uid(), feeding.value.id, { ml: Math.max(0, Math.min(2000, v)) });
+  patch(running.value ? pauseBreast(feeding.value, new Date()) : resumeBreast(new Date()));
+}
+function setMl(v: number) {
+  patch({ ml: Math.max(0, Math.min(2000, v)) });
 }
 function openEdit() {
   typed.value = String(ml.value || '');
@@ -44,13 +88,15 @@ function closeEdit() {
 }
 const start = computed({
   get: () => feeding.value?.startAt ?? new Date(),
-  set: (d: Date) => feeding.value && repo.updateFeeding(uid(), feeding.value.id, { startAt: d })
+  set: (d: Date) => patch({ startAt: d })
 });
 
 function finish() {
   const f = feeding.value;
   if (!f) return;
-  repo.updateFeeding(uid(), f.id, { endAt: new Date() });
+  const at = new Date();
+  // Идущий таймер груди останавливается вместе с кормлением — время попадает в итог.
+  repo.updateFeeding(uid(), f.id, { endAt: at, ...(f.breastSince ? pauseBreast(f, at) : {}) });
   // Два телефона нажали «Начать» почти одновременно — пустой двойник второго телефона убрать (ревью M1).
   for (const d of duplicateRunning(session.events, f)) repo.deleteEvent(uid(), d.id);
   router.replace(`/feeding/${f.id}/done?new=1`);
@@ -65,6 +111,15 @@ function cancel() {
   router.replace('/');
 }
 watch(editing, (on) => on && setTimeout(() => document.getElementById('ml-input')?.focus(), 0));
+
+const TABS: { id: FeedTab; label: string }[] = [
+  { id: 'breast', label: 'Грудь' },
+  { id: 'bottle', label: 'Бутылочка' }
+];
+const KINDS: { id: BottleKind; label: string }[] = [
+  { id: 'milk', label: 'Молоко' },
+  { id: 'formula', label: 'Смесь' }
+];
 </script>
 
 <template>
@@ -79,26 +134,70 @@ watch(editing, (on) => on && setTimeout(() => document.getElementById('ml-input'
       </div>
     </section>
 
-    <section class="drank">
-      <span class="label">Выпил</span>
-      <form v-if="editing" class="edit" @submit.prevent="closeEdit">
-        <label for="ml-input" class="sr-only">Сколько выпил, мл</label>
-        <input id="ml-input" v-model="typed" type="number" inputmode="numeric" min="0" max="2000" />
-        <span class="unit">мл</span>
-        <button type="submit" class="ok">OK</button>
-      </form>
-      <button v-else type="button" class="num tabular" aria-label="Ввести, сколько выпил" @click="openEdit">{{ ml }} мл</button>
-      <span class="label">нажмите на число, чтобы ввести своё</span>
-    </section>
+    <div class="choose">
+      <div role="radiogroup" aria-label="Чем кормим" class="seg">
+        <button
+          v-for="t in TABS"
+          :key="t.id"
+          type="button"
+          role="radio"
+          :aria-checked="tab === t.id"
+          :class="{ on: tab === t.id }"
+          @click="pickTab(t.id)"
+        >
+          {{ t.label }}
+        </button>
+      </div>
+      <div v-if="tab === 'bottle'" role="radiogroup" aria-label="Что в бутылочке" class="pills">
+        <button
+          v-for="k in KINDS"
+          :key="k.id"
+          type="button"
+          role="radio"
+          :aria-checked="kind === k.id"
+          :class="{ on: kind === k.id }"
+          @click="patch({ bottleKind: k.id })"
+        >
+          <span class="dot" aria-hidden="true"><span></span></span>{{ k.label }}
+        </button>
+      </div>
+      <p v-if="summary" class="summary">В этом кормлении: {{ summary }}</p>
+    </div>
 
-    <div class="grid">
-      <button v-for="s in STEPS" :key="'p' + s" type="button" class="plus" @click="setMl(ml + s)">+{{ s }}</button>
-    </div>
-    <div class="grid">
-      <button v-for="s in STEPS" :key="'m' + s" type="button" class="minus" @click="setMl(ml - s)">−{{ s }}</button>
-    </div>
+    <template v-if="tab === 'breast'">
+      <section class="big-num">
+        <span class="label">У груди</span>
+        <span class="num tabular">{{ stopwatch(bsec) }}</span>
+        <span class="label">{{ breastHint }}</span>
+      </section>
+      <button type="button" class="breast-btn" :class="{ running }" :aria-pressed="running" :disabled="!feeding" @click="toggleBreast">
+        {{ breastCta }}
+      </button>
+    </template>
+
+    <template v-else>
+      <section class="big-num">
+        <span class="label">Выпил ({{ kind === 'formula' ? 'смесь' : 'сцеженное молоко' }})</span>
+        <form v-if="editing" class="edit" @submit.prevent="closeEdit">
+          <label for="ml-input" class="sr-only">Сколько выпил, мл</label>
+          <input id="ml-input" v-model="typed" type="number" inputmode="numeric" min="0" max="2000" />
+          <span class="unit">мл</span>
+          <button type="submit" class="ok">OK</button>
+        </form>
+        <button v-else type="button" class="num tabular" aria-label="Ввести, сколько выпил" @click="openEdit">{{ ml }} мл</button>
+        <span class="label">нажмите на число, чтобы ввести своё</span>
+      </section>
+
+      <div class="grid">
+        <button v-for="s in STEPS" :key="'p' + s" type="button" class="plus" @click="setMl(ml + s)">+{{ s }}</button>
+      </div>
+      <div class="grid">
+        <button v-for="s in STEPS" :key="'m' + s" type="button" class="minus" @click="setMl(ml - s)">−{{ s }}</button>
+      </div>
+    </template>
 
     <div class="spacer"></div>
+    <p class="hint">По умолчанию — то, чем кормили в прошлый раз</p>
     <p class="hint">Покушал снова через 15 минут — это уже новое кормление</p>
     <button type="button" class="btn-primary" :disabled="!feeding" @click="finish">
       <Icon name="check" :size="24" />Закончить кормление
@@ -124,14 +223,109 @@ watch(editing, (on) => on && setTimeout(() => document.getElementById('ml-input'
   font-size: 28px;
   font-weight: 800;
 }
-.drank {
+.choose {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: var(--track);
+  border-radius: 14px;
+  padding: 4px;
+}
+.seg button {
+  height: 44px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 800;
+}
+.seg button.on {
+  background: var(--card);
+  color: var(--link);
+}
+.pills {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.pills button {
+  height: 44px;
+  min-width: 132px;
+  padding: 0 18px 0 12px;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pills button.on {
+  border: 2px solid var(--accent);
+  background: var(--soft);
+  color: var(--link);
+}
+.dot {
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 2px solid var(--soft-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dot span {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+}
+.on .dot {
+  border-color: var(--accent);
+}
+.on .dot span {
+  background: var(--accent);
+}
+.summary {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--link);
+}
+.breast-btn {
+  height: 52px;
+  border-radius: 14px;
+  border: 1px solid var(--soft-border);
+  background: var(--soft);
+  color: var(--link);
+  font-size: 17px;
+  font-weight: 800;
+}
+.breast-btn.running {
+  border-color: var(--border);
+  background: var(--card);
+}
+.big-num {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
 }
+.big-num .label {
+  text-align: center;
+}
 .num {
   border: 0;
+  color: var(--text);
   background: transparent;
   font-size: 64px;
   font-weight: 800;

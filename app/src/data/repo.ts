@@ -27,7 +27,8 @@ import {
 } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../firebase';
-import type { DiaperKind, DiaryEvent, Medicine, MedicineUnit } from '../domain/types';
+import { BREAST_MAX_SEC } from '../domain/feeding';
+import type { BottleKind, DiaperKind, DiaryEvent, Medicine, MedicineUnit } from '../domain/types';
 
 /** Профиль аккаунта: пока только дата рождения малыша. */
 export interface Profile {
@@ -133,7 +134,17 @@ function parseEvent(id: string, d: DocumentData): DiaryEvent | null {
   const startAt = toDate(d.startAt);
   if (!startAt) return null;
   const base = { id, startAt };
-  if (d.type === 'feeding') return { ...base, type: 'feeding', endAt: toDate(d.endAt), ml: Number(d.ml ?? 0) };
+  if (d.type === 'feeding')
+    return {
+      ...base,
+      type: 'feeding',
+      endAt: toDate(d.endAt),
+      ml: Number(d.ml ?? 0),
+      // Старые записи (до BN-feeding) полей груди и вида бутылочки не знают: молоко, грудь 0.
+      bottleKind: d.bottleKind === 'formula' ? 'formula' : 'milk',
+      breastSec: Number(d.breastSec ?? 0),
+      breastSince: toDate(d.breastSince)
+    };
   if (d.type === 'medicine')
     return { ...base, type: 'medicine', name: String(d.name), amount: Number(d.amount), unit: d.unit as MedicineUnit };
   if (d.type === 'diaper') return { ...base, type: 'diaper', kind: d.kind as DiaperKind };
@@ -164,15 +175,39 @@ export async function allEvents(uid: string): Promise<DiaryEvent[]> {
 const newEventRef = (uid: string) => doc(collection(db, 'users', uid, 'events'));
 const stamp = () => ({ updatedAt: serverTimestamp() });
 
-export function startFeeding(uid: string, startAt: Date): string {
+export function startFeeding(uid: string, startAt: Date, bottleKind: BottleKind = 'milk'): string {
   const ref = newEventRef(uid);
-  fire(setDoc(ref, { type: 'feeding', startAt: ts(startAt), endAt: null, ml: 0, ...stamp() }));
+  fire(
+    setDoc(ref, {
+      type: 'feeding',
+      startAt: ts(startAt),
+      endAt: null,
+      ml: 0,
+      bottleKind,
+      breastSec: 0,
+      breastSince: null,
+      ...stamp()
+    })
+  );
   return ref.id;
 }
 
-export function updateFeeding(uid: string, id: string, patch: { ml?: number; startAt?: Date; endAt?: Date | null }) {
+export interface FeedingPatch {
+  ml?: number;
+  startAt?: Date;
+  endAt?: Date | null;
+  bottleKind?: BottleKind;
+  breastSec?: number;
+  /** Время телефона, не серверное: второй телефон считает таймер от него же. */
+  breastSince?: Date | null;
+}
+
+export function updateFeeding(uid: string, id: string, patch: FeedingPatch) {
   const data: Record<string, unknown> = { updatedAt: serverTimestamp() };
-  if (patch.ml !== undefined) data.ml = Math.max(0, Math.round(patch.ml));
+  if (patch.ml !== undefined) data.ml = Math.max(0, Math.min(2000, Math.round(patch.ml)));
+  if (patch.bottleKind) data.bottleKind = patch.bottleKind;
+  if (patch.breastSec !== undefined) data.breastSec = Math.max(0, Math.min(BREAST_MAX_SEC, Math.round(patch.breastSec)));
+  if (patch.breastSince !== undefined) data.breastSince = patch.breastSince ? ts(patch.breastSince) : null;
   if (patch.startAt) data.startAt = ts(patch.startAt);
   if (patch.endAt !== undefined) data.endAt = patch.endAt ? ts(patch.endAt) : null;
   fire(updateDoc(doc(db, 'users', uid, 'events', id), data));

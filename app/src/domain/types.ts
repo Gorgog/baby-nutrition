@@ -12,8 +12,17 @@ export interface FeedingEvent extends EventBase {
   startAt: Date;
   /** null — кормление ещё идёт (видно на всех телефонах аккаунта). */
   endAt: Date | null;
+  /** Мл из бутылочки. */
   ml: number;
+  /** Что в бутылочке; нет поля (старые записи) — молоко. */
+  bottleKind?: BottleKind;
+  /** Накоплено секунд у груди (без идущего отрезка). */
+  breastSec?: number;
+  /** Таймер груди идёт с этого момента (часы телефона); null/нет — на паузе. */
+  breastSince?: Date | null;
 }
+
+export type BottleKind = 'milk' | 'formula';
 
 export interface MedicineEvent extends EventBase {
   type: 'medicine';

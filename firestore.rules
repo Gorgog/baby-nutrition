@@ -37,9 +37,13 @@ service cloud.firestore {
       let common = d.startAt is timestamp && d.updatedAt is timestamp;
       return common && (
         (d.type == 'feeding'
-          && d.keys().hasOnly(['type', 'startAt', 'endAt', 'ml', 'updatedAt'])
+          && d.keys().hasOnly(['type', 'startAt', 'endAt', 'ml', 'bottleKind', 'breastSec', 'breastSince', 'updatedAt'])
           && (d.endAt == null || d.endAt is timestamp)
-          && okNumber(d.ml, 2000))
+          && okNumber(d.ml, 2000)
+          // Грудь и бутылочка — одна запись (BN-feeding); поля необязательны: старые записи их не знают.
+          && (!('bottleKind' in d) || d.bottleKind in ['milk', 'formula'])
+          && (!('breastSec' in d) || okNumber(d.breastSec, 86400))
+          && (!('breastSince' in d) || d.breastSince == null || d.breastSince is timestamp))
         || (d.type == 'medicine'
           && d.keys().hasOnly(['type', 'startAt', 'name', 'amount', 'unit', 'updatedAt'])
           && d.name is string && d.name.size() > 0 && d.name.size() <= 80
