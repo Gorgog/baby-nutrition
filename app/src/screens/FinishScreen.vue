@@ -6,8 +6,9 @@ import Icon from '../components/Icon.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import { clock, hhmm } from '../domain/format';
+import { reminderTooFar } from '../domain/reminder';
 import type { FeedingEvent } from '../domain/types';
-import { fid, lastFeeding, session } from '../state/session';
+import { fid, lastFeeding, now, session } from '../state/session';
 
 type Choice = '2h' | '3h' | 'custom' | 'none';
 const route = useRoute();
@@ -100,7 +101,13 @@ const cta = computed(() => {
   return `Сохранить · напомню в ${hhmm(dueAt(choice.value)!)}`;
 });
 
+// Своё время дальше границы правил — сервер молча отклонил бы запись (2-й круг ревью BN-signup, MEDIUM-2).
+const tooFar = computed(
+  () => writesReminder.value && choice.value === 'custom' && reminderTooFar(customAt.value, now.value)
+);
+
 function save() {
+  if (tooFar.value) return;
   if (writesReminder.value) {
     const at = dueAt(choice.value);
     if (at && at.getTime() > Date.now()) repo.setReminder(fid(), at);
@@ -167,17 +174,23 @@ function remove() {
           <span class="ol">{{ o.label }}</span><span class="oh">{{ o.hint }}</span>
         </button>
         <TimeField v-if="choice === 'custom'" v-model="custom" label="Напомнить в" />
+        <p v-if="tooFar" class="err" role="alert">Напомнить можно не позже чем через 2 суток.</p>
         <p class="note"><Icon name="bell" :size="18" /> Уведомление придёт на все телефоны с этим аккаунтом, даже если приложение закрыто.</p>
       </section>
     </template>
 
     <div class="spacer"></div>
-    <button type="button" class="btn-primary" @click="save">{{ cta }}</button>
+    <button type="button" class="btn-primary" :disabled="tooFar" @click="save">{{ cta }}</button>
     <button v-if="f" type="button" class="link-btn del" @click="remove">Удалить запись</button>
   </main>
 </template>
 
 <style scoped>
+.err {
+  color: var(--danger);
+  font-size: 14px;
+  margin: 0;
+}
 .head {
   display: flex;
   align-items: center;

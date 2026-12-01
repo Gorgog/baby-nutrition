@@ -54,7 +54,9 @@ async function ownFamily(uid: string): Promise<repo.Family> {
       clearTimeout(timer);
     }
   } catch (e) {
-    const fam = await repo.findFamily(uid);
+    // Только сервер: семья из локального кэша (запись ещё не принята) открыла бы подписки, которые правила
+    // тут же отклонят и SDK отключит насовсем — тихо мёртвый экран (2-й круг ревью, HIGH-1). Лучше видимая ошибка.
+    const fam = await repo.findFamily(uid, { serverOnly: true }).catch(() => null);
     if (fam) return fam;
     throw e;
   }

@@ -114,9 +114,12 @@ export async function refreshUser(): Promise<User | null> {
  * Семья, в которой состоит uid. `null` — семьи точно нет (ответ сервера); пустой ответ из офлайн-кэша — ошибка:
  * иначе первый вход без сети завёл бы вторую семью рядом с настоящей.
  */
-export async function findFamily(uid: string): Promise<Family | null> {
-  const snap = await getDocs(query(collection(db, 'families'), where('members', 'array-contains', uid), limit(1)));
-  const d = snap.docs[0];
+export async function findFamily(uid: string, { serverOnly = false } = {}): Promise<Family | null> {
+  const q = query(collection(db, 'families'), where('members', 'array-contains', uid), limit(1));
+  // serverOnly: только подтверждённое сервером — не своя же неотправленная запись из локального кэша.
+  const snap = await (serverOnly ? getDocsFromServer(q) : getDocs(q));
+  // Ответ сервера SDK всё равно дополняет своими ожидающими записями — их отсеять (hasPendingWrites).
+  const d = snap.docs.find((x) => !serverOnly || !x.metadata.hasPendingWrites);
   if (!d) {
     if (snap.metadata.fromCache) throw new Error('Нет сети: семью не проверить');
     return null;
