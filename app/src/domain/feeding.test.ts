@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { breastSecs, defaultTab, feedingText, liveSummary, openTab, pauseBreast, resumeBreast } from './feeding';
+import { breastIntent, breastSecs, defaultTab, feedingText, finishPatch, liveSummary, openTab, pauseBreast, resumeBreast } from './feeding';
 import type { FeedingEvent } from './types';
 
 const t = (h: number, m = 0, s = 0) => new Date(2026, 10, 30, h, m, s);
@@ -25,6 +25,10 @@ describe('breastSecs — время у груди', () => {
   it('часы другого телефона впереди — не уходит в минус', () => {
     expect(breastSecs(f({ breastSec: 30, breastSince: t(10, 5) }), t(10, 4))).toBe(30);
   });
+  it('кормление закончено, а таймер в записи остался (старый снимок второго телефона) — счёт до конца, не дальше (ревью M1)', () => {
+    const e = f({ endAt: t(10, 20), breastSec: 0, breastSince: t(10, 5) });
+    expect(breastSecs(e, t(13, 20))).toBe(900);
+  });
   it('не больше суток (предел правил базы)', () => {
     expect(breastSecs(f({ breastSec: 86000, breastSince: t(0) }), t(23))).toBe(86400);
   });
@@ -36,6 +40,37 @@ describe('пауза и продолжение', () => {
   });
   it('продолжение — таймер с этого момента, накопленное не трогает', () => {
     expect(resumeBreast(t(10, 9))).toEqual({ breastSince: t(10, 9) });
+  });
+});
+
+describe('breastIntent — нажатие по свежему состоянию записи с сервера (ревью M1)', () => {
+  it('«Стоп»: идёт — пауза по серверному началу отрезка, не по снимку телефона', () => {
+    expect(breastIntent(f({ breastSec: 0, breastSince: t(10, 5) }), false, t(10, 10))).toEqual({ breastSec: 300, breastSince: null });
+  });
+  it('«Стоп», а второй телефон уже поставил паузу — ничего не пишем (не 25 минут вместо 5)', () => {
+    expect(breastIntent(f({ breastSec: 300, breastSince: null }), false, t(10, 30))).toBeNull();
+  });
+  it('«Продолжить», а таймер уже идёт с другого телефона (или двойное нажатие) — ничего не пишем', () => {
+    expect(breastIntent(f({ breastSec: 60, breastSince: t(10, 5) }), true, t(10, 6))).toBeNull();
+  });
+  it('«Засечь время» / «Продолжить» на паузе — таймер с этого момента', () => {
+    expect(breastIntent(f({ breastSec: 60, breastSince: null }), true, t(10, 9))).toEqual({ breastSince: t(10, 9) });
+  });
+  it('кормление уже закончено — таймер не трогаем', () => {
+    expect(breastIntent(f({ endAt: t(10, 20) }), true, t(10, 30))).toBeNull();
+  });
+});
+
+describe('finishPatch — «Закончить» по свежему состоянию записи (ревью M1)', () => {
+  it('таймер идёт — останавливается концом кормления', () => {
+    expect(finishPatch(f({ breastSec: 60, breastSince: t(10, 5) }), t(10, 10))).toEqual({
+      endAt: t(10, 10),
+      breastSec: 360,
+      breastSince: null
+    });
+  });
+  it('таймер на паузе — только конец', () => {
+    expect(finishPatch(f({ breastSec: 60, breastSince: null }), t(10, 10))).toEqual({ endAt: t(10, 10) });
   });
 });
 

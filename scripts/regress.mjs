@@ -424,6 +424,37 @@ await check('F4 «Закончить» при идущем таймере — м
   await p.context().close();
 });
 
+await check('F5 итог: обе строки всегда — забытую грудь и мл можно внести, ноль строку не прячет (ревью H1)', async () => {
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.getByRole('link', { name: /Начать кормление/ }).click();
+  await p.getByRole('radio', { name: 'Бутылочка' }).click();
+  await p.getByRole('button', { name: /Закончить кормление/ }).click();
+  await p.getByText('Кормление записано').waitFor();
+  await p.getByRole('button', { name: 'Изменить, сколько минут у груди' }).click();
+  await p.getByLabel('Сколько минут у груди').fill('12');
+  await p.getByRole('button', { name: 'OK' }).click();
+  await p.getByRole('button', { name: 'Изменить, сколько выпил' }).click();
+  await p.getByLabel('Сколько выпил, мл').fill('0');
+  await p.getByRole('button', { name: 'OK' }).click();
+  await p.getByRole('button', { name: 'Изменить, сколько минут у груди' }).getByText('12 мин').waitFor();
+  await p.getByRole('button', { name: 'Изменить, сколько выпил' }).getByText('0 мл').waitFor();
+  await p.context().close();
+});
+
+await check('F6 набранные, но не подтверждённые мл не теряются при смене вкладки (ревью M2)', async () => {
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.getByRole('link', { name: /Начать кормление/ }).click();
+  await p.getByRole('radio', { name: 'Бутылочка' }).click();
+  await p.getByRole('button', { name: 'Ввести, сколько выпил' }).click();
+  await p.getByLabel('Сколько выпил, мл').fill('60');
+  await p.getByRole('radio', { name: 'Грудь' }).click();
+  await p.getByRole('radio', { name: 'Бутылочка' }).click();
+  await p.getByRole('button', { name: 'Ввести, сколько выпил' }).getByText('60 мл').waitFor({ timeout: 5000 });
+  await p.context().close();
+});
+
 await browser.close();
 seed();
 console.log(results.join('\n'));
