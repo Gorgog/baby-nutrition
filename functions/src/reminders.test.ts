@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   isPushServiceEndpoint,
-  MAX_SUBS_PER_FAMILY,
+  MAX_SUBS_PER_USER,
   processDueReminders,
   reminderPayload,
   sendToAll,
@@ -11,9 +11,8 @@ import {
 } from './reminders';
 
 const NOW = new Date('2026-11-30T12:00:00Z');
-const sub = (id: string, uid = 'mom'): StoredSubscription => ({
+const sub = (id: string): StoredSubscription => ({
   id,
-  uid,
   endpoint: `https://fcm.googleapis.com/fcm/send/${id}`,
   keys: { p256dh: 'k', auth: 'a' }
 });
@@ -22,17 +21,17 @@ function store(over: Partial<ReminderStore> = {}): ReminderStore & { calls: stri
   const calls: string[] = [];
   return {
     calls,
-    listDue: vi.fn(async () => [{ fid: 'fam1', dueAt: new Date('2026-11-30T11:59:30Z'), attempts: 0 }]),
-    claim: vi.fn(async (fid) => {
-      calls.push(`claim ${fid}`);
+    listDue: vi.fn(async () => [{ uid: 'mom', dueAt: new Date('2026-11-30T11:59:30Z'), attempts: 0 }]),
+    claim: vi.fn(async (uid) => {
+      calls.push(`claim ${uid}`);
       return true;
     }),
-    release: vi.fn(async (fid) => {
-      calls.push(`release ${fid}`);
+    release: vi.fn(async (uid) => {
+      calls.push(`release ${uid}`);
     }),
-    subscriptions: vi.fn(async () => [sub('s1'), sub('s2', 'dad')]),
-    deleteSubscription: vi.fn(async (fid, id) => {
-      calls.push(`delete ${fid}/${id}`);
+    subscriptions: vi.fn(async () => [sub('s1'), sub('s2')]),
+    deleteSubscription: vi.fn(async (uid, id) => {
+      calls.push(`delete ${uid}/${id}`);
     }),
     ...over
   };
@@ -49,13 +48,13 @@ const okSender = (): PushSender & { sent: string[] } => {
 };
 
 describe('processDueReminders', () => {
-  it('шлёт пуш на все телефоны семьи и не отпускает отметку «отправлено»', async () => {
+  it('шлёт пуш на все телефоны аккаунта и не отпускает отметку «отправлено»', async () => {
     const st = store();
     const sender = okSender();
     const r = await processDueReminders(st, sender, NOW, 'https://app.example/');
     expect(sender.sent).toEqual(['s1', 's2']);
-    expect(st.calls).toEqual(['claim fam1']);
-    expect(r).toEqual({ families: 1, sent: 2, removed: 0 });
+    expect(st.calls).toEqual(['claim mom']);
+    expect(r).toEqual({ users: 1, sent: 2, removed: 0 });
   });
 
   it('отметку ставит до отправки: если другой запуск уже забрал — не шлёт второй раз', async () => {
@@ -73,8 +72,8 @@ describe('processDueReminders', () => {
       })
     };
     const r = await processDueReminders(st, sender, NOW, 'https://app.example/');
-    expect(st.calls).toContain('delete fam1/s1');
-    expect(st.calls).not.toContain('release fam1');
+    expect(st.calls).toContain('delete mom/s1');
+    expect(st.calls).not.toContain('release mom');
     expect(r).toMatchObject({ sent: 1, removed: 1 });
   });
 
@@ -86,24 +85,24 @@ describe('processDueReminders', () => {
       })
     };
     await processDueReminders(st, sender, NOW, 'https://app.example/');
-    expect(st.calls).toEqual(['claim fam1', 'release fam1']);
+    expect(st.calls).toEqual(['claim mom', 'release mom']);
   });
 
   it('после 5 неудачных попыток больше не повторяет', async () => {
-    const st = store({ listDue: vi.fn(async () => [{ fid: 'fam1', dueAt: NOW, attempts: 4 }]) });
+    const st = store({ listDue: vi.fn(async () => [{ uid: 'mom', dueAt: NOW, attempts: 4 }]) });
     const sender: PushSender = {
       send: vi.fn(async () => {
         throw new Error('down');
       })
     };
     await processDueReminders(st, sender, NOW, 'https://app.example/');
-    expect(st.calls).toEqual(['claim fam1']);
+    expect(st.calls).toEqual(['claim mom']);
   });
 
   it('нет подписок — отметка остаётся, без ошибок', async () => {
     const st = store({ subscriptions: vi.fn(async () => []) });
     const r = await processDueReminders(st, okSender(), NOW, 'https://app.example/');
-    expect(r).toEqual({ families: 1, sent: 0, removed: 0 });
+    expect(r).toEqual({ users: 1, sent: 0, removed: 0 });
   });
 });
 
@@ -115,17 +114,17 @@ describe('processDueReminders — сбои после отметки (ревью
       })
     });
     await processDueReminders(st, okSender(), NOW, 'https://app.example/');
-    expect(st.calls).toEqual(['claim fam1', 'release fam1']);
+    expect(st.calls).toEqual(['claim mom', 'release mom']);
   });
 
-  it('сбой на одной семье не мешает другой', async () => {
+  it('сбой у одного аккаунта не мешает другому', async () => {
     const st = store({
       listDue: vi.fn(async () => [
-        { fid: 'bad', dueAt: NOW, attempts: 0 },
-        { fid: 'good', dueAt: NOW, attempts: 0 }
+        { uid: 'bad', dueAt: NOW, attempts: 0 },
+        { uid: 'good', dueAt: NOW, attempts: 0 }
       ]),
-      subscriptions: vi.fn(async (fid: string) => {
-        if (fid === 'bad') throw new Error('boom');
+      subscriptions: vi.fn(async (uid: string) => {
+        if (uid === 'bad') throw new Error('boom');
         return [sub('s1')];
       })
     });
@@ -145,7 +144,7 @@ describe('processDueReminders — сбои после отметки (ревью
         throw new Error('нет документа');
       })
     });
-    await expect(processDueReminders(st, okSender(), NOW, 'https://app.example/')).resolves.toMatchObject({ families: 1 });
+    await expect(processDueReminders(st, okSender(), NOW, 'https://app.example/')).resolves.toMatchObject({ users: 1 });
   });
 });
 
@@ -175,21 +174,21 @@ describe('открытая регистрация: функция шлёт то�
     const st = store();
     const sender = okSender();
     const bad = { ...sub('evil'), endpoint: 'https://slow.attacker.example:8443/any' };
-    const res = await sendToAll(st, sender, 'fam1', [sub('s1'), bad], reminderPayload('https://app/'));
+    const res = await sendToAll(st, sender, 'mom', [sub('s1'), bad], reminderPayload('https://app/'));
     expect(sender.sent).toEqual(['s1']);
-    expect(st.calls).toContain('delete fam1/evil');
+    expect(st.calls).toContain('delete mom/evil');
     expect(res.sent).toBe(1);
   });
 
-  it(`не больше ${MAX_SUBS_PER_FAMILY} телефонов на семью за раз`, async () => {
+  it(`не больше ${MAX_SUBS_PER_USER} телефонов на аккаунт за раз`, async () => {
     const sender = okSender();
     const many = Array.from({ length: 50 }, (_, i) => sub(`s${i}`));
-    await sendToAll(store(), sender, 'fam1', many, reminderPayload('https://app/'));
-    expect(sender.sent.length).toBe(MAX_SUBS_PER_FAMILY);
+    await sendToAll(store(), sender, 'mom', many, reminderPayload('https://app/'));
+    expect(sender.sent.length).toBe(MAX_SUBS_PER_USER);
   });
 
   it('напоминание старше суток не берёт и не шлёт — оно не встаёт первым в очередь', async () => {
-    const st = store({ listDue: vi.fn(async () => [{ fid: 'old', dueAt: new Date('2000-01-01T00:00:00Z'), attempts: 0 }]) });
+    const st = store({ listDue: vi.fn(async () => [{ uid: 'old', dueAt: new Date('2000-01-01T00:00:00Z'), attempts: 0 }]) });
     const sender = okSender();
     await processDueReminders(st, sender, NOW, 'https://app/');
     expect(st.claim).not.toHaveBeenCalled();

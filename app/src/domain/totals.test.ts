@@ -6,7 +6,6 @@ import type { DiaryEvent } from './types';
 const d = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m);
 const feed = (id: string, start: Date, end: Date | null, ml: number): DiaryEvent => ({
   id,
-  createdBy: 'u1',
   type: 'feeding',
   startAt: start,
   endAt: end,
@@ -17,10 +16,10 @@ const events: DiaryEvent[] = [
   feed('f0', d(29, 23, 40), d(30, 0, 5), 40), // начато вчера — в сегодняшние не входит
   feed('f1', d(30, 7, 15), d(30, 7, 40), 45),
   feed('f2', d(30, 9, 40), d(30, 10, 5), 35),
-  { id: 'm1', createdBy: 'u1', type: 'medicine', startAt: d(30, 11, 5), name: 'Капли', amount: 3, unit: 'капли' },
-  { id: 'p1', createdBy: 'u2', type: 'diaper', startAt: d(30, 11, 30), kind: 'poop' },
-  { id: 'p2', createdBy: 'u2', type: 'diaper', startAt: d(30, 12, 0), kind: 'pee' },
-  { id: 'p3', createdBy: 'u2', type: 'diaper', startAt: d(30, 13, 0), kind: 'both' },
+  { id: 'm1', type: 'medicine', startAt: d(30, 11, 5), name: 'Капли', amount: 3, unit: 'капли' },
+  { id: 'p1', type: 'diaper', startAt: d(30, 11, 30), kind: 'poop' },
+  { id: 'p2', type: 'diaper', startAt: d(30, 12, 0), kind: 'pee' },
+  { id: 'p3', type: 'diaper', startAt: d(30, 13, 0), kind: 'both' },
   feed('f3', d(30, 14, 0), null, 20) // идёт сейчас
 ];
 
