@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { breastSecs, defaultTab, feedingText, liveSummary, pauseBreast, resumeBreast } from './feeding';
+import { breastSecs, defaultTab, feedingText, liveSummary, openTab, pauseBreast, resumeBreast } from './feeding';
 import type { FeedingEvent } from './types';
 
 const t = (h: number, m = 0, s = 0) => new Date(2026, 10, 30, h, m, s);
@@ -54,6 +54,23 @@ describe('defaultTab — то, чем кормили в прошлый раз', 
   });
   it('старая запись (только мл) — бутылочка, молоко', () => {
     expect(defaultTab(f({ ml: 40, endAt: t(11) }))).toEqual({ tab: 'bottle', bottleKind: 'milk' });
+  });
+});
+
+describe('openTab — вкладка при возврате к идущему кормлению', () => {
+  const last = f({ ml: 60, bottleKind: 'formula', endAt: t(9) });
+  it('таймер груди идёт — грудь', () => {
+    expect(openTab(f({ breastSince: t(10, 1), ml: 20 }), last)).toBe('breast');
+  });
+  it('только мл бутылочки — бутылочка', () => {
+    expect(openTab(f({ ml: 20 }), null)).toBe('bottle');
+  });
+  it('грудь на паузе без мл — грудь', () => {
+    expect(openTab(f({ breastSec: 40 }), last)).toBe('breast');
+  });
+  it('ничего ещё не внесено — как в прошлый раз', () => {
+    expect(openTab(f(), last)).toBe('bottle');
+    expect(openTab(f(), null)).toBe('breast');
   });
 });
 
