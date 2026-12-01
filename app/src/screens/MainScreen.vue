@@ -234,9 +234,11 @@ const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })
   text-decoration: none;
 }
 .t {
-  width: 96px;
+  flex-shrink: 0;
+  min-width: 92px;
   font-size: 14px;
   color: var(--text-2);
+  white-space: nowrap;
 }
 .w {
   flex: 1;
@@ -244,6 +246,8 @@ const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })
   font-weight: 600;
 }
 .a {
+  max-width: 45%;
+  text-align: right;
   font-size: 15px;
   color: var(--muted);
 }

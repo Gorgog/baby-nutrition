@@ -172,6 +172,9 @@ async function exportCsv() {
   border-top: 1px solid var(--border);
   text-align: right;
 }
+.tbl abbr {
+  text-decoration: none;
+}
 .tbl thead th {
   font-size: 12px;
   color: var(--muted);
