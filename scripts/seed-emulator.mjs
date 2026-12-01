@@ -50,7 +50,7 @@ await db
 
 const batch = db.batch();
 const ev = () => db.collection(`users/${MOM}/events`).doc();
-// Синтетический ритм: кормление каждые ~3 ч, объёмы 30–50 мл; сегодня — до текущего часа.
+// Синтетический ритм: кормление каждые ~3 ч, объёмы 30–50 мл, грудь 10–20 мин; сегодня — до текущего часа.
 const slots = [
   [0, 40],
   [3, 10],
@@ -70,11 +70,22 @@ for (let day = 6; day >= 0; day--) {
     // и регрессия падает в зависимости от часа запуска.
     if (end.toMillis() > Date.now()) return;
     const ml = 30 + ((day * 7 + i * 5) % 25);
+    const breastSec = (10 + ((day * 3 + i * 7) % 11)) * 60 + 15;
+    // Виды кормлений (BN-feeding): грудь; бутылочка — старая запись без новых полей (молоко); смесь; грудь + докорм смесью.
+    const kind = (day + i) % 4;
+    const rec =
+      kind === 0
+        ? { ml: 0, bottleKind: 'milk', breastSec, breastSince: null }
+        : kind === 1
+          ? { ml }
+          : kind === 2
+            ? { ml, bottleKind: 'formula', breastSec: 0, breastSince: null }
+            : { ml: Math.round(ml / 2), bottleKind: 'formula', breastSec, breastSince: null };
     batch.set(ev(), {
       type: 'feeding',
       startAt: start,
       endAt: end,
-      ml,
+      ...rec,
       updatedAt: Timestamp.now()
     });
   });

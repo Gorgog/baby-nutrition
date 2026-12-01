@@ -5,8 +5,9 @@ import { sameDay } from '../domain/day';
 import { hhmm } from '../domain/format';
 import { now as tick } from '../state/session';
 
-// showNow — писать «сейчас», пока время не меняли; withDate — всегда показывать дату с годом (дата рождения).
-const props = defineProps<{ modelValue: Date; label: string; showNow?: boolean; withDate?: boolean }>();
+// showNow — писать «сейчас», пока время не меняли; withDate — всегда показывать дату с годом (дата рождения);
+// stacked — «изменить» под временем (колонки итога кормления, блок начала кормления — как на холсте).
+const props = defineProps<{ modelValue: Date; label: string; showNow?: boolean; withDate?: boolean; stacked?: boolean }>();
 const shown = computed(() => {
   const d = props.modelValue;
   const now = tick.value;
@@ -30,7 +31,7 @@ function onInput(e: Event) {
 </script>
 
 <template>
-  <div class="tf">
+  <div class="tf" :class="{ stacked, editing }">
     <div class="col">
       <span class="label">{{ label }}</span>
       <template v-if="!editing">
@@ -48,6 +49,19 @@ function onInput(e: Event) {
   justify-content: space-between;
   align-items: flex-end;
   gap: 12px;
+}
+.tf.stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+/* В колонках поле даты и времени не помещается — на время правки занимает всю строку сетки. */
+.tf.stacked.editing {
+  grid-column: 1 / -1;
+}
+.tf.stacked .link-btn {
+  padding: 0;
+  min-height: 0;
 }
 .col {
   display: flex;

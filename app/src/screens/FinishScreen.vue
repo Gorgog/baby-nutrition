@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Итог кормления: правка «выпил», начала и конца; напоминание на телефоны аккаунта через 2/3 ч или своё время.
+// Итог кормления: правка груди (минуты), бутылочки (мл, молоко/смесь), начала и конца; напоминание на телефоны
+// аккаунта через 2/3 ч или своё время.
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Icon from '../components/Icon.vue';
@@ -7,7 +8,8 @@ import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import { clock, hhmm } from '../domain/format';
 import { reminderTooFar } from '../domain/reminder';
-import type { FeedingEvent } from '../domain/types';
+import { bottleKindOf, breastSecs } from '../domain/feeding';
+import type { BottleKind, FeedingEvent } from '../domain/types';
 import { uid, lastFeeding, now, session } from '../state/session';
 
 type Choice = '2h' | '3h' | 'custom' | 'none';
@@ -20,16 +22,29 @@ const isNew = route.query.new === '1';
 const f = computed(() => session.events.find((e): e is FeedingEvent => e.type === 'feeding' && e.id === id) ?? null);
 const isLatest = computed(() => lastFeeding.value?.id === id);
 
-const editing = ref(false);
+const editing = ref<'' | 'ml' | 'breast'>('');
 const typed = ref('');
-function openEdit() {
-  typed.value = String(f.value?.ml ?? '');
-  editing.value = true;
+const bsec = computed(() => (f.value ? breastSecs(f.value, now.value) : 0));
+const breastMin = computed(() => (bsec.value && bsec.value < 60 ? '<1' : String(Math.floor(bsec.value / 60))));
+// Строка груди — если грудь засекали; бутылочки — если были мл или груди не было (иначе нечего править).
+const showBreast = computed(() => bsec.value > 0);
+const showBottle = computed(() => !!f.value && (f.value.ml > 0 || bsec.value === 0));
+const kind = computed<BottleKind>(() => (f.value ? bottleKindOf(f.value) : 'milk'));
+function openEdit(what: 'ml' | 'breast') {
+  typed.value = what === 'ml' ? String(f.value?.ml ?? '') : String(Math.floor(bsec.value / 60));
+  editing.value = what;
 }
 function closeEdit() {
   const v = parseInt(typed.value, 10);
-  if (!Number.isNaN(v) && f.value) repo.updateFeeding(uid(), id, { ml: Math.max(0, Math.min(2000, v)) });
-  editing.value = false;
+  if (!Number.isNaN(v) && f.value) {
+    if (editing.value === 'ml') repo.updateFeeding(uid(), id, { ml: Math.max(0, Math.min(2000, v)) });
+    // Правка минут груди останавливает таймер, если он вдруг ещё шёл (запись со второго телефона).
+    else repo.updateFeeding(uid(), id, { breastSec: Math.max(0, Math.min(1440, v)) * 60, breastSince: null });
+  }
+  editing.value = '';
+}
+function pickKind(k: BottleKind) {
+  repo.updateFeeding(uid(), id, { bottleKind: k });
 }
 const start = computed({
   get: () => f.value?.startAt ?? new Date(),
@@ -141,22 +156,52 @@ function remove() {
 
     <template v-else>
       <section class="card">
-        <div class="drank">
-          <span class="label">Выпил</span>
-          <form v-if="editing" class="edit" @submit.prevent="closeEdit">
+        <div v-if="showBreast" class="drank">
+          <span class="label">У груди</span>
+          <form v-if="editing === 'breast'" class="edit" @submit.prevent="closeEdit">
+            <label for="breast-fix" class="sr-only">Сколько минут у груди</label>
+            <input id="breast-fix" v-model="typed" type="number" inputmode="numeric" min="0" max="1440" />
+            <span class="unit">мин</span>
+            <button type="submit" class="okb">OK</button>
+          </form>
+          <button v-else type="button" class="num tabular" aria-label="Изменить, сколько минут у груди" @click="openEdit('breast')">
+            {{ breastMin }} мин
+          </button>
+        </div>
+        <hr v-if="showBreast && showBottle" />
+        <div v-if="showBottle" class="drank">
+          <div class="col">
+            <span class="label">Выпил из бутылочки</span>
+            <div role="radiogroup" aria-label="Что в бутылочке" class="mini-seg">
+              <button
+                v-for="k in (['milk', 'formula'] as const)"
+                :key="k"
+                type="button"
+                role="radio"
+                :aria-checked="kind === k"
+                :class="{ on: kind === k }"
+                @click="pickKind(k)"
+              >
+                {{ k === 'milk' ? 'Молоко' : 'Смесь' }}
+              </button>
+            </div>
+          </div>
+          <form v-if="editing === 'ml'" class="edit" @submit.prevent="closeEdit">
             <label for="ml-fix" class="sr-only">Сколько выпил, мл</label>
             <input id="ml-fix" v-model="typed" type="number" inputmode="numeric" min="0" max="2000" />
             <button type="submit" class="okb">OK</button>
           </form>
-          <button v-else type="button" class="num tabular" aria-label="Изменить, сколько выпил" @click="openEdit">
+          <button v-else type="button" class="num tabular" aria-label="Изменить, сколько выпил" @click="openEdit('ml')">
             {{ f.ml }} мл
           </button>
         </div>
         <hr />
-        <TimeField v-model="start" label="Начало" />
-        <TimeField v-model="end" label="Конец" />
-        <div class="dur">
-          <span class="label">Длилось</span><b>{{ duration }}</b>
+        <div class="times">
+          <TimeField v-model="start" label="Начало" stacked />
+          <TimeField v-model="end" label="Конец" stacked />
+          <div class="dur">
+            <span class="label">Длилось</span><b>{{ duration }}</b>
+          </div>
         </div>
       </section>
 
@@ -212,8 +257,40 @@ function remove() {
   justify-content: space-between;
   align-items: center;
 }
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.unit {
+  font-size: 18px;
+  font-weight: 800;
+}
+.mini-seg {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  background: var(--track);
+  border-radius: 10px;
+  padding: 3px;
+}
+.mini-seg button {
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 800;
+}
+.mini-seg button.on {
+  background: var(--card);
+  color: var(--link);
+}
 .num {
   border: 0;
+  color: var(--text);
   background: transparent;
   font-size: 34px;
   font-weight: 800;
@@ -247,10 +324,19 @@ hr {
   width: 100%;
   margin: 4px 0;
 }
+.times {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
 .dur {
   display: flex;
-  justify-content: space-between;
-  font-size: 16px;
+  flex-direction: column;
+  gap: 4px;
+}
+.dur b {
+  font-size: 18px;
+  font-weight: 700;
 }
 .rem {
   display: flex;

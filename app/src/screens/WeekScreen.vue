@@ -80,6 +80,7 @@ async function exportCsv() {
           <th scope="col">День</th>
           <th scope="col">Корм.</th>
           <th scope="col">Мл</th>
+          <th scope="col"><abbr title="Минут у груди">Грудь</abbr></th>
           <th scope="col">К / П</th>
           <th scope="col">Лек.</th>
         </tr>
@@ -89,6 +90,7 @@ async function exportCsv() {
           <th scope="row">{{ r.day }}</th>
           <td>{{ r.feedings }}</td>
           <td>{{ r.ml }}</td>
+          <td>{{ Math.floor(r.breastSec / 60) }}</td>
           <td>{{ r.poop }} / {{ r.pee }}</td>
           <td>{{ r.medicines }}</td>
         </tr>

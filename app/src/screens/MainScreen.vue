@@ -5,6 +5,7 @@ import BottomNav from '../components/BottomNav.vue';
 import { lastFeeding, now, runningFeeding, session, today, todayFeed } from '../state/session';
 import { babyAge, plural } from '../domain/age';
 import { clock, dose, hhmm, sinceText } from '../domain/format';
+import { feedingText, liveSummary } from '../domain/feeding';
 import type { DiaryEvent } from '../domain/types';
 
 const weekday = computed(() =>
@@ -36,6 +37,7 @@ const reminder = computed(() => {
 const stats = computed(() => [
   { value: today.value.feedings, label: plural(today.value.feedings, ['кормление', 'кормления', 'кормлений']), cls: '' },
   { value: today.value.ml, label: 'мл за день', cls: '' },
+  { value: Math.floor(today.value.breastSec / 60), label: 'мин у груди', cls: '' },
   { value: today.value.poop, label: 'покакал', cls: 'poop' },
   { value: today.value.pee, label: 'пописал', cls: 'pee' }
 ]);
@@ -46,7 +48,7 @@ function row(e: DiaryEvent) {
     return {
       time: e.endAt ? `${hhmm(e.startAt)}–${hhmm(e.endAt)}` : `${hhmm(e.startAt)}–…`,
       what: e.endAt ? 'Кормление' : 'Кормление идёт',
-      amount: `${e.ml} мл`,
+      amount: feedingText(e, now.value),
       to: e.endAt ? `/feeding/${e.id}/done` : '/feeding'
     };
   if (e.type === 'medicine') return { time: hhmm(e.startAt), what: e.name, amount: dose(e.amount, e.unit), to: '' };
@@ -68,7 +70,8 @@ const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })
     <section class="card">
       <template v-if="runningFeeding">
         <span class="label">Сейчас идёт кормление</span>
-        <span class="big">с {{ hhmm(runningFeeding.startAt) }} · {{ runningFeeding.ml }} мл</span>
+        <span class="big">с {{ hhmm(runningFeeding.startAt) }}</span>
+        <span v-if="liveSummary(runningFeeding, now)" class="label">{{ liveSummary(runningFeeding, now) }}</span>
       </template>
       <template v-else-if="lastFeeding">
         <span class="label">Последнее кормление</span>
@@ -180,8 +183,15 @@ const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })
 }
 .stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* Два ряда (Georgy 01.12): кормлений · мл · мин у груди, ниже покакал · пописал. */
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
+}
+.stat:nth-child(-n + 3) {
+  grid-column: span 2;
+}
+.stat:nth-child(n + 4) {
+  grid-column: span 3;
 }
 .stat {
   border: 1px solid var(--border);

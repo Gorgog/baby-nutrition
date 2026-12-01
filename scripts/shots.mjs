@@ -42,23 +42,31 @@ await shot('welcome', 'первый запуск на этом телефоне:
 await page.getByRole('button', { name: 'Начать' }).click();
 
 await page.getByRole('heading', { name: 'Сегодня' }).waitFor();
-await shot('main', 'главная: прошло с кормления, напоминание, 4 плитки итогов, лента дня');
+await shot('main', 'главная: прошло с кормления, напоминание, плитки в два ряда с «мин у груди», лента с грудью и бутылочкой');
 
 await page.getByRole('link', { name: /Начать кормление/ }).click();
 await page.getByText('Кормление идёт').waitFor();
-await page.getByRole('button', { name: '+40', exact: true }).click();
-await page.getByRole('button', { name: '+5', exact: true }).click();
-await page.getByRole('button', { name: '−1', exact: true }).click();
-await shot('feeding', 'кормление идёт: начало само, +40 +5 −1 = 44 мл');
+await page.getByRole('radio', { name: 'Грудь' }).click();
+await shot('feeding-breast', 'кормление: вкладка «Грудь», таймер не запущен — «Засечь время»');
+await page.getByRole('button', { name: 'Засечь время' }).click();
+await page.waitForTimeout(4200);
+await shot('feeding-breast-run', 'таймер груди идёт — кнопка «Стоп»');
+await page.getByRole('radio', { name: 'Бутылочка' }).click();
+await page.getByRole('radio', { name: 'Смесь' }).click();
+await page.getByRole('button', { name: '+20', exact: true }).click();
+await page.getByRole('button', { name: '+10', exact: true }).click();
+await shot('feeding-bottle', 'вкладка «Бутылочка»: смесь 30 мл; грудь на паузе — видно в строке «В этом кормлении»');
 await page.getByRole('button', { name: 'Ввести, сколько выпил' }).click();
-await page.getByLabel('Сколько выпил, мл').fill('50');
-await shot('feeding-type', 'ввод числа по нажатию на «выпил»');
+await page.getByLabel('Сколько выпил, мл').fill('35');
+await shot('feeding-type', 'ввод числа по нажатию на мл');
 await page.getByRole('button', { name: 'OK' }).click();
+await page.getByRole('radio', { name: 'Грудь' }).click();
+await shot('feeding-breast-paused', 'назад на «Грудь»: время сохранилось, на паузе — «Продолжить»');
 await page.getByRole('button', { name: /Закончить кормление/ }).click();
 
 await page.getByText('Кормление записано').waitFor();
 await page.getByRole('button', { name: /Через 2 ч/ }).click();
-await shot('finish', 'итог: 50 мл, начало/конец/длилось, напоминание через 2 ч');
+await shot('finish', 'итог: у груди (мин), смесь 35 мл, начало / конец / длилось в три колонки, напоминание через 2 ч');
 await page.getByRole('button', { name: /Сохранить/ }).click();
 
 await page.getByRole('heading', { name: 'Сегодня' }).waitFor();
@@ -78,7 +86,7 @@ await page.getByRole('heading', { name: 'Сегодня' }).waitFor();
 await shot('main-feed', 'главная: в ленте лекарство и подгузник, плитка «покакал» +1');
 
 await page.getByRole('link', { name: 'Неделя' }).click();
-await shot('week', 'неделя: среднее, график мл по дням, таблица');
+await shot('week', 'неделя: среднее, график мл по дням, таблица со столбцом «Грудь» (мин)');
 
 await page.getByRole('link', { name: 'Настройки' }).click();
 await shot('settings-green', 'настройки: темы, дата рождения, уведомления, выгрузка');

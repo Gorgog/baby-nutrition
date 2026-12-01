@@ -127,7 +127,7 @@ const KINDS: { id: BottleKind; label: string }[] = [
     <BackHeader title="Кормление идёт" />
 
     <section class="card times">
-      <TimeField v-model="start" label="Начало" />
+      <TimeField v-model="start" label="Начало — поставилось само" stacked />
       <div class="run">
         <span class="label">Идёт</span>
         <span class="clock tabular">{{ elapsed }}</span>
