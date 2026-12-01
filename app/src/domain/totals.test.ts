@@ -25,11 +25,20 @@ const events: DiaryEvent[] = [
 
 describe('dayTotals', () => {
   it('считает кормления, мл и подгузники за календарный день', () => {
-    expect(dayTotals(events, d(30, 15))).toEqual({ feedings: 3, ml: 100, poop: 2, pee: 2, medicines: 1 });
+    expect(dayTotals(events, d(30, 15), d(30, 15))).toEqual({ feedings: 3, ml: 100, breastSec: 0, poop: 2, pee: 2, medicines: 1 });
   });
 
   it('пустой день — нули', () => {
-    expect(dayTotals(events, d(25, 12))).toEqual({ feedings: 0, ml: 0, poop: 0, pee: 0, medicines: 0 });
+    expect(dayTotals(events, d(25, 12), d(30, 15))).toEqual({ feedings: 0, ml: 0, breastSec: 0, poop: 0, pee: 0, medicines: 0 });
+  });
+
+  it('время у груди: накопленное плюс идущий таймер; мл — только бутылочка (BN-feeding)', () => {
+    const list: DiaryEvent[] = [
+      { ...(feed('g1', d(30, 7), d(30, 7, 30), 0) as FeedingEvent), breastSec: 900 },
+      { ...(feed('g2', d(30, 9), d(30, 9, 30), 30) as FeedingEvent), breastSec: 300, bottleKind: 'formula' },
+      { ...(feed('g3', d(30, 14), null, 0) as FeedingEvent), breastSec: 60, breastSince: d(30, 14, 5) }
+    ];
+    expect(dayTotals(list, d(30, 15), d(30, 14, 7))).toMatchObject({ feedings: 3, ml: 30, breastSec: 900 + 300 + 60 + 120 });
   });
 });
 
@@ -66,5 +75,12 @@ describe('duplicateRunning', () => {
       feed('done', d(30, 13, 58), d(30, 14, 10), 0)
     ];
     expect(duplicateRunning(list, kept).map((e) => e.id)).toEqual(['b', 'c']);
+  });
+
+  it('идущее с засечённой грудью — не двойник, даже без мл (BN-feeding)', () => {
+    const kept = run('a', 14, 0, 40);
+    const breast = { ...run('br', 14, 1), breastSec: 0, breastSince: d(30, 14, 2) };
+    const banked = { ...run('bk', 14, 2), breastSec: 45, breastSince: null };
+    expect(duplicateRunning([kept, breast, banked], kept)).toEqual([]);
   });
 });

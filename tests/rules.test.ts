@@ -131,12 +131,28 @@ describe('записи', () => {
     await assertSucceeds(deleteDoc(doc(db, 'users', 'mom', 'events', 'e2')));
   });
 
+  it('кормление грудью и бутылочкой — одна запись (BN-feeding); старая запись без новых полей тоже годна', async () => {
+    const at = (id: string) => doc(as('mom'), 'users', 'mom', 'events', id);
+    await assertSucceeds(
+      setDoc(at('g1'), { ...feeding(), bottleKind: 'formula', breastSec: 0, breastSince: now })
+    );
+    await assertSucceeds(setDoc(at('g2'), { ...feeding(), bottleKind: 'milk', breastSec: 86400, breastSince: null }));
+    await assertSucceeds(
+      updateDoc(doc(as('mom'), 'users', 'mom', 'events', 'e1'), { breastSec: 250, breastSince: null, updatedAt: now })
+    );
+    await assertSucceeds(setDoc(at('g3'), feeding()));
+  });
+
   it('кривые записи отклоняются', async () => {
     const at = (id: string) => doc(as('mom'), 'users', 'mom', 'events', id);
     await assertFails(setDoc(at('b1'), { ...feeding(), ml: -5 }));
     await assertFails(setDoc(at('b2'), { ...feeding(), type: 'sleep' }));
     await assertFails(setDoc(at('b3'), { ...feeding(), extra: 1 }));
     await assertFails(setDoc(at('b4'), { ...feeding(), createdBy: 'mom' }));
+    await assertFails(setDoc(at('b5'), { ...feeding(), bottleKind: 'juice' }));
+    await assertFails(setDoc(at('b6'), { ...feeding(), breastSec: 86401 }));
+    await assertFails(setDoc(at('b7'), { ...feeding(), breastSec: -1 }));
+    await assertFails(setDoc(at('b8'), { ...feeding(), breastSince: '12:00' }));
     await assertSucceeds(
       setDoc(at('m1'), { type: 'medicine', startAt: now, name: 'Капли', amount: 3, unit: 'капли', updatedAt: now })
     );

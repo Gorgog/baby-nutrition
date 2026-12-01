@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { breastSecs, defaultTab, feedingText, liveSummary, pauseBreast, resumeBreast } from './feeding';
+import type { FeedingEvent } from './types';
+
+const t = (h: number, m = 0, s = 0) => new Date(2026, 10, 30, h, m, s);
+const f = (p: Partial<FeedingEvent> = {}): FeedingEvent => ({
+  id: 'f',
+  type: 'feeding',
+  startAt: t(10),
+  endAt: null,
+  ml: 0,
+  ...p
+});
+
+describe('breastSecs — время у груди', () => {
+  it('старая запись без полей груди — 0', () => {
+    expect(breastSecs(f(), t(11))).toBe(0);
+  });
+  it('на паузе — только накопленное', () => {
+    expect(breastSecs(f({ breastSec: 125, breastSince: null }), t(11))).toBe(125);
+  });
+  it('таймер идёт — накопленное плюс с момента запуска', () => {
+    expect(breastSecs(f({ breastSec: 60, breastSince: t(10, 5) }), t(10, 7, 30))).toBe(60 + 150);
+  });
+  it('часы другого телефона впереди — не уходит в минус', () => {
+    expect(breastSecs(f({ breastSec: 30, breastSince: t(10, 5) }), t(10, 4))).toBe(30);
+  });
+  it('не больше суток (предел правил базы)', () => {
+    expect(breastSecs(f({ breastSec: 86000, breastSince: t(0) }), t(23))).toBe(86400);
+  });
+});
+
+describe('пауза и продолжение', () => {
+  it('пауза переносит идущее время в накопленное и снимает таймер', () => {
+    expect(pauseBreast(f({ breastSec: 60, breastSince: t(10, 5) }), t(10, 6))).toEqual({ breastSec: 120, breastSince: null });
+  });
+  it('продолжение — таймер с этого момента, накопленное не трогает', () => {
+    expect(resumeBreast(t(10, 9))).toEqual({ breastSince: t(10, 9) });
+  });
+});
+
+describe('defaultTab — то, чем кормили в прошлый раз', () => {
+  it('первого кормления не было — грудь, молоко', () => {
+    expect(defaultTab(null)).toEqual({ tab: 'breast', bottleKind: 'milk' });
+  });
+  it('в прошлый раз только бутылочка со смесью — бутылочка, смесь', () => {
+    expect(defaultTab(f({ ml: 60, bottleKind: 'formula', endAt: t(11) }))).toEqual({ tab: 'bottle', bottleKind: 'formula' });
+  });
+  it('в прошлый раз грудь (и докорм) — грудь, вид бутылочки из прошлого', () => {
+    expect(defaultTab(f({ ml: 30, breastSec: 600, bottleKind: 'formula', endAt: t(11) }))).toEqual({
+      tab: 'breast',
+      bottleKind: 'formula'
+    });
+  });
+  it('старая запись (только мл) — бутылочка, молоко', () => {
+    expect(defaultTab(f({ ml: 40, endAt: t(11) }))).toEqual({ tab: 'bottle', bottleKind: 'milk' });
+  });
+});
+
+describe('подписи кормления', () => {
+  it('идёт: «грудь мм:сс · смесь N мл», пусто — пустая строка', () => {
+    expect(liveSummary(f(), t(11))).toBe('');
+    expect(liveSummary(f({ breastSec: 252, ml: 30, bottleKind: 'formula' }), t(11))).toBe('грудь 04:12 · смесь 30 мл');
+    expect(liveSummary(f({ ml: 30 }), t(11))).toBe('молоко 30 мл');
+  });
+  it('в ленте и итоге: минуты груди и мл бутылочки', () => {
+    const now = t(12);
+    expect(feedingText(f({ breastSec: 12 * 60 + 40, ml: 30, bottleKind: 'formula' }), now)).toBe('грудь 12 мин · смесь 30 мл');
+    expect(feedingText(f({ breastSec: 20 }), now)).toBe('грудь <1 мин');
+    expect(feedingText(f({ ml: 45 }), now)).toBe('молоко 45 мл');
+    expect(feedingText(f(), now)).toBe('0 мл');
+  });
+});
