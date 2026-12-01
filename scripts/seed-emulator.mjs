@@ -66,11 +66,14 @@ for (let day = 6; day >= 0; day--) {
     const start = at(day, h, m);
     if (start.toDate() > now) return;
     const end = Timestamp.fromMillis(start.toMillis() + (20 + (i % 3) * 5) * 60_000);
+    // Кормление, которое по времени ещё шло бы, не кладём: иначе в эти 20–30 мин на главной нет «Начать кормление»
+    // и регрессия падает в зависимости от часа запуска.
+    if (end.toMillis() > Date.now()) return;
     const ml = 30 + ((day * 7 + i * 5) % 25);
     batch.set(ev(), {
       type: 'feeding',
       startAt: start,
-      endAt: end.toMillis() > Date.now() ? null : end,
+      endAt: end,
       ml,
       updatedAt: Timestamp.now()
     });
