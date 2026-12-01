@@ -233,6 +233,27 @@ await check('S4 подтвердил почту, приложение перез
   await dropUser(email);
 });
 
+await check('S5 сервер не принял семью за 15 с — видимая ошибка, а не тихий вход с мёртвыми подписками (2-й круг, HIGH-1)', async () => {
+  const email = 'slow-write@example.test';
+  await dropUser(email);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
+  const p = await ctx.newPage();
+  await p.goto(APP + '/login');
+  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
+  await p.getByLabel('Почта').fill(email);
+  await p.getByLabel('Пароль').fill('test-pass-1');
+  await p.getByRole('button', { name: 'Создать аккаунт' }).click();
+  await p.getByRole('heading', { name: 'Подтвердите почту' }).waitFor();
+  const u = await getAuth().getUserByEmail(email);
+  await getAuth().updateUser(u.uid, { emailVerified: true });
+  await ctx.route(/Firestore\/Write\//, (r) => r.abort());
+  await p.getByRole('button', { name: 'Я подтвердил(а)' }).click();
+  await p.getByText('Не удалось загрузить данные').waitFor({ timeout: 25000 });
+  expect(!/\/welcome$|\/$/.test(new URL(p.url()).pathname), 'пустили внутрь без семьи на сервере');
+  await ctx.close();
+  await dropUser(email);
+});
+
 await check('S3 занятая почта и «Забыли пароль?» — понятные ответы', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
   const p = await ctx.newPage();

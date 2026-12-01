@@ -219,8 +219,10 @@ describe('напоминание', () => {
   });
 
   it('клиент не помечает напоминание отправленным и не пишет чужой семье', async () => {
-    await assertFails(setDoc(doc(as('mom'), 'reminders', FID), { dueAt: now, sentAt: now, setBy: 'mom' }));
-    await assertFails(setDoc(doc(as('stranger'), 'reminders', FID), { dueAt: now, sentAt: null, setBy: 'stranger' }));
+    // Срок — годный (от настоящего «сейчас»): иначе отказ по сроку маскирует проверку прав (2-й круг ревью, MEDIUM-1).
+    const soon = Timestamp.fromMillis(Date.now() + 2 * 3600_000);
+    await assertFails(setDoc(doc(as('mom'), 'reminders', FID), { dueAt: soon, sentAt: now, setBy: 'mom' }));
+    await assertFails(setDoc(doc(as('stranger'), 'reminders', FID), { dueAt: soon, sentAt: null, setBy: 'stranger' }));
   });
 });
 
