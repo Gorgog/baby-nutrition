@@ -15,11 +15,11 @@ const text = computed(
   () =>
     ({
       granted: 'Уведомления включены',
-      default: 'Уведомления ещё не разрешены',
-      denied: 'Уведомления запрещены в настройках телефона',
+      default: 'Уведомления пока не включены',
+      denied: 'Уведомления выключены в настройках телефона',
       'need-install': 'Сначала добавьте приложение на экран «Домой»',
-      unsupported: 'Этот браузер не умеет уведомления',
-      'not-configured': 'Пуш ещё не настроен на сервере'
+      unsupported: 'В этом браузере уведомления не работают',
+      'not-configured': 'Уведомления пока не подключены'
     })[state.value]
 );
 
@@ -29,7 +29,8 @@ async function enable() {
   try {
     state.value = await enablePush(uid());
   } catch (e) {
-    msg.value = 'Не получилось включить: ' + (e instanceof Error ? e.message : String(e));
+    console.warn('Уведомления не включились', e);
+    msg.value = 'Не получилось включить уведомления. Попробуйте ещё раз.';
   } finally {
     busy.value = false;
   }
@@ -40,10 +41,10 @@ async function test() {
   try {
     const r = await sendTestPush();
     msg.value = r.sent
-      ? 'Отправлено — уведомление придёт через пару секунд'
-      : 'Подписка не найдена — нажмите «Разрешить» ещё раз';
+      ? 'Готово — уведомление придёт через пару секунд.'
+      : 'Этот телефон пока не получает уведомления. Закройте приложение, откройте снова и попробуйте ещё раз.';
   } catch {
-    msg.value = 'Не отправилось — нет сети или сервер недоступен';
+    msg.value = 'Не отправилось. Проверьте интернет и попробуйте ещё раз.';
   } finally {
     busy.value = false;
   }
@@ -60,7 +61,7 @@ async function test() {
       <Icon name="bell" :size="20" />Разрешить уведомления
     </button>
     <button v-if="withTest && state === 'granted'" type="button" class="act" :disabled="busy" @click="test">
-      Прислать тестовый пуш
+      Прислать пробное уведомление
     </button>
     <p v-if="msg" class="label" role="status">{{ msg }}</p>
     <p v-if="state === 'need-install'" class="label">

@@ -17,7 +17,7 @@ const retry = () => void reloadSession();
        с отключёнными подписками (ревью BN-account MEDIUM-1). -->
   <main v-else-if="session.loadError && session.uid && session.verified" class="screen load-error">
     <div class="spacer"></div>
-    <p class="err" role="alert">Не удалось загрузить данные. Проверьте сеть и попробуйте ещё раз.</p>
+    <p class="err" role="alert">Не получилось загрузить записи. Проверьте интернет и нажмите «Повторить».</p>
     <button type="button" class="btn-primary" @click="retry">Повторить</button>
     <button type="button" class="btn-secondary" @click="logOut()">Выйти</button>
     <div class="spacer"></div>

@@ -192,7 +192,7 @@ await check('S1 регистрация → «Подтвердите почту»
   const u = await getAuth().getUserByEmail(email);
   // Не подтвердил — не пускает.
   await p.getByRole('button', { name: 'Я подтвердил(а)' }).click();
-  await p.getByText('ещё не подтверждена').waitFor();
+  await p.getByText('пока не подтверждена').waitFor();
   await p.goto(APP + '/');
   await p.getByRole('heading', { name: 'Подтвердите почту' }).waitFor();
   // Ссылка из письма открыта (эмулятор: ставим флаг администратором).
@@ -295,9 +295,9 @@ await check('S6 подписки отклонены — «Не удалось з
   await putRules("rules_version = '2';\nservice cloud.firestore { match /databases/{d}/documents { match /{p=**} { allow read, write: if false; } } }");
   try {
     const p = await page('mom@example.test', { welcomed: false });
-    await p.getByText('Не удалось загрузить данные').waitFor({ timeout: 15000 });
+    await p.getByText('Не получилось загрузить записи').waitFor({ timeout: 15000 });
     await p.waitForTimeout(2000);
-    expect(await p.getByText('Не удалось загрузить данные').isVisible(), 'ошибка загрузки пропала');
+    expect(await p.getByText('Не получилось загрузить записи').isVisible(), 'ошибка загрузки пропала');
     expect(!(await p.getByText('Настроим за минуту').isVisible()), 'при ошибке загрузки показан первый запуск');
     await putRules(RULES);
     await p.getByRole('button', { name: 'Повторить' }).click();
@@ -316,12 +316,12 @@ await check('S3 занятая почта и «Забыли пароль?» — 
   await p.getByLabel('Почта').fill('mom@example.test');
   await p.getByLabel('Пароль').fill('test-pass-1');
   await p.getByRole('button', { name: 'Создать аккаунт' }).click();
-  await p.getByText('уже зарегистрирована').waitFor();
+  await p.getByText('уже есть аккаунт').waitFor();
   await p.getByRole('button', { name: /войти/ }).click();
   await p.getByRole('button', { name: 'Забыли пароль?' }).click();
   await p.getByLabel('Почта').fill('nobody@example.test');
   await p.getByRole('button', { name: 'Прислать письмо' }).click();
-  await p.getByText('Если такой аккаунт есть').waitFor();
+  await p.getByText('Если с этой почтой есть аккаунт').waitFor();
   await ctx.close();
 });
 

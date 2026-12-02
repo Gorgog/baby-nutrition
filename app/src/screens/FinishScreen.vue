@@ -158,7 +158,7 @@ function remove() {
       <h1 class="title">Кормление записано</h1>
     </header>
 
-    <p v-if="!f" class="label">Запись не найдена — возможно, её удалили на другом телефоне.</p>
+    <p v-if="!f" class="label">Этой записи больше нет — возможно, её удалили на другом телефоне.</p>
 
     <template v-else>
       <section class="card">
@@ -225,7 +225,7 @@ function remove() {
           <span class="ol">{{ o.label }}</span><span class="oh">{{ o.hint }}</span>
         </button>
         <TimeField v-if="choice === 'custom'" v-model="custom" label="Напомнить в" />
-        <p v-if="tooFar" class="err" role="alert">Напомнить можно не позже чем через 2 суток.</p>
+        <p v-if="tooFar" class="err" role="alert">Напоминание можно поставить не дальше чем на 2 суток вперёд.</p>
         <p class="note"><Icon name="bell" :size="18" /> Уведомление придёт на все телефоны с этим аккаунтом, даже если приложение закрыто.</p>
       </section>
     </template>

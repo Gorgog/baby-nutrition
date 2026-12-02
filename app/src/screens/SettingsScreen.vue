@@ -30,7 +30,7 @@ async function exportCsv() {
   } catch (e) {
     // Отмена «Поделиться» — не ошибка; без сети выгрузка не собирается (неполный файл хуже, чем никакого).
     if (!(e instanceof Error && e.name === 'AbortError'))
-      csvError.value = 'Для выгрузки нужна сеть — попробуйте, когда она появится.';
+      csvError.value = 'Для выгрузки нужен интернет. Попробуйте, когда появится сеть.';
   } finally {
     busy.value = false;
   }

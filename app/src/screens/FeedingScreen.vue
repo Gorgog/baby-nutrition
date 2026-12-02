@@ -45,10 +45,10 @@ const running = computed(() => !!feeding.value?.breastSince);
 const summary = computed(() => (feeding.value ? liveSummary(feeding.value, now.value) : ''));
 const breastHint = computed(() =>
   running.value
-    ? 'засекаем — грудь можно менять, не трогая кнопку'
+    ? 'время идёт — менять грудь можно, не останавливая'
     : bsec.value
-      ? 'на паузе — нажмите «Продолжить», счёт пойдёт дальше'
-      : 'нажмите, когда малыш взял грудь'
+      ? 'на паузе — нажмите «Продолжить», и время пойдёт дальше'
+      : 'нажмите, когда малыш возьмёт грудь'
 );
 const breastCta = computed(() => (running.value ? 'Стоп' : bsec.value ? 'Продолжить' : 'Засечь время'));
 
@@ -188,8 +188,8 @@ const KINDS: { id: BottleKind; label: string }[] = [
     </template>
 
     <div class="spacer"></div>
-    <p class="hint">По умолчанию — то, чем кормили в прошлый раз</p>
-    <p class="hint">Покушал снова через 15 минут — это уже новое кормление</p>
+    <p class="hint">Сначала открывается то, чем кормили в прошлый раз</p>
+    <p class="hint">Поел снова через 15 минут — это уже новое кормление</p>
     <button type="button" class="btn-primary" :disabled="!feeding" @click="finish">
       <Icon name="check" :size="24" />Закончить кормление
     </button>

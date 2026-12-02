@@ -26,16 +26,21 @@ function go(m: Mode) {
   notice.value = '';
 }
 
+const SHORT_PASSWORD = 'Пароль слишком короткий — нужно не меньше 6 символов.';
+const RESET_SENT = 'Если с этой почтой есть аккаунт, мы отправили письмо со ссылкой для нового пароля. Письма нет — загляните в «Спам».';
+
 /** Коды ошибок Firebase Auth → по-человечески. Неизвестный код — общий текст, без технических слов. */
 function explain(e: unknown): string {
   const code = (e as { code?: string })?.code ?? '';
-  if (code === 'auth/email-already-in-use') return 'Такая почта уже зарегистрирована — войдите или сбросьте пароль.';
-  if (code === 'auth/weak-password') return 'Пароль слишком простой: нужно не меньше 6 символов.';
-  if (code === 'auth/invalid-email') return 'Проверьте почту — в адресе ошибка.';
-  if (code === 'auth/too-many-requests') return 'Слишком много попыток. Подождите пару минут.';
-  if (code === 'auth/network-request-failed') return 'Нет сети. Подключитесь к интернету и попробуйте снова.';
-  if (mode.value === 'in') return 'Не подошли почта или пароль. Нужна сеть для первого входа.';
-  return 'Не получилось. Проверьте сеть и попробуйте ещё раз.';
+  if (code === 'auth/email-already-in-use') return 'С этой почтой уже есть аккаунт. Войдите или восстановите пароль.';
+  if (code === 'auth/weak-password') return SHORT_PASSWORD;
+  if (code === 'auth/invalid-email') return 'В адресе почты ошибка. Проверьте, как он написан.';
+  if (code === 'auth/too-many-requests') return 'Слишком много попыток. Подождите несколько минут и попробуйте снова.';
+  if (code === 'auth/network-request-failed') return 'Нет интернета. Подключитесь к сети и попробуйте снова.';
+  // Firebase не говорит, чего нет — почты или верного пароля: так чужой не узнает, чья почта зарегистрирована.
+  if (mode.value === 'in') return 'Неверная почта или пароль.';
+  if (mode.value === 'up') return 'Не получилось создать аккаунт. Попробуйте ещё раз.';
+  return 'Не получилось отправить письмо. Попробуйте ещё раз.';
 }
 
 async function submit() {
@@ -47,7 +52,7 @@ async function submit() {
     return;
   }
   if (mode.value === 'up' && password.value.length < 6) {
-    error.value = 'Пароль — не меньше 6 символов.';
+    error.value = SHORT_PASSWORD;
     return;
   }
   busy.value = true;
@@ -55,7 +60,7 @@ async function submit() {
     if (mode.value === 'reset') {
       await resetPassword(mail);
       // Одинаковый ответ, есть такой аккаунт или нет: не подсказываем, какие почты зарегистрированы.
-      notice.value = 'Если такой аккаунт есть, письмо со ссылкой уже в пути. Проверьте и папку «Спам».';
+      notice.value = RESET_SENT;
     } else if (mode.value === 'up') {
       // Экран входа уже ушёл на «Подтвердите почту» (смена пользователя) — исход письма передаём через сессию.
       session.mailSent = (await signUp(mail, password.value)).mailSent;
@@ -66,7 +71,7 @@ async function submit() {
   } catch (e) {
     // Сброс пароля для несуществующей почты — тот же ответ, что и для существующей.
     if (mode.value === 'reset' && (e as { code?: string })?.code === 'auth/user-not-found') {
-      notice.value = 'Если такой аккаунт есть, письмо со ссылкой уже в пути. Проверьте и папку «Спам».';
+      notice.value = RESET_SENT;
     } else {
       error.value = explain(e);
     }
