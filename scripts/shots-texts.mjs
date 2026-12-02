@@ -45,7 +45,7 @@ await alert();
 await shot('signup-short', 'новый аккаунт: короткий пароль');
 await page.getByLabel(/Пароль/).fill('test-pass-2');
 await page.getByRole('button', { name: 'Создать аккаунт' }).click();
-await page.getByText('уже есть аккаунт').waitFor({ timeout: 15000 });
+await page.getByRole('alert').filter({ hasText: 'С этой почтой уже есть аккаунт' }).waitFor({ timeout: 15000 });
 await shot('signup-taken', 'новый аккаунт: почта уже занята');
 
 await page.getByRole('button', { name: /войти/i }).last().click();

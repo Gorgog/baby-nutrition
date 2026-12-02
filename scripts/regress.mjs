@@ -323,7 +323,7 @@ await check('S3 занятая почта и «Забыли пароль?» — 
   await p.getByLabel('Почта').fill('mom@example.test');
   await p.getByLabel('Пароль').fill('test-pass-1');
   await p.getByRole('button', { name: 'Создать аккаунт' }).click();
-  await p.getByText('уже есть аккаунт').waitFor();
+  await p.getByRole('alert').filter({ hasText: 'С этой почтой уже есть аккаунт' }).waitFor({ timeout: 15000 });
   await p.getByRole('button', { name: /войти/ }).click();
   await p.getByRole('button', { name: 'Забыли пароль?' }).click();
   await p.getByLabel('Почта').fill('nobody@example.test');
