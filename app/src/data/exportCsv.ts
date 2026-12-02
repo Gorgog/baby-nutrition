@@ -2,6 +2,11 @@
 import { toCsv } from '../domain/csv';
 import { allEvents } from './repo';
 
+/** Текст сбоя выгрузки; отмена «Поделиться» — не ошибка (''). Без сети файл не собирается: неполный хуже никакого. */
+export function exportError(e: unknown): string {
+  return e instanceof Error && e.name === 'AbortError' ? '' : 'Для выгрузки нужен интернет. Попробуйте, когда он появится.';
+}
+
 export async function downloadCsv(uid: string) {
   const csv = toCsv(await allEvents(uid));
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });

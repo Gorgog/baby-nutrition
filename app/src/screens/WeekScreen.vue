@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import BottomNav from '../components/BottomNav.vue';
-import { downloadCsv } from '../data/exportCsv';
+import { downloadCsv, exportError } from '../data/exportCsv';
 import { uid, week } from '../state/session';
 
 const DAY = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
@@ -36,10 +36,14 @@ const rows = computed(() =>
   }))
 );
 const busy = ref(false);
+const csvError = ref('');
 async function exportCsv() {
   busy.value = true;
+  csvError.value = '';
   try {
     await downloadCsv(uid());
+  } catch (e) {
+    csvError.value = exportError(e);
   } finally {
     busy.value = false;
   }
@@ -98,13 +102,20 @@ async function exportCsv() {
     </table>
 
     <button type="button" class="link-btn" :disabled="busy" @click="exportCsv">
-      {{ busy ? 'Готовлю файл…' : 'Выгрузить всё в файл (CSV)' }}
+      {{ busy ? 'Готовлю файл…' : 'Выгрузить все записи в файл' }}
     </button>
+    <p v-if="csvError" class="csv-err" role="alert">{{ csvError }}</p>
     <BottomNav />
   </main>
 </template>
 
 <style scoped>
+.csv-err {
+  margin: 0;
+  color: var(--danger);
+  font-size: 14px;
+  text-align: center;
+}
 .col {
   display: flex;
   flex-direction: column;

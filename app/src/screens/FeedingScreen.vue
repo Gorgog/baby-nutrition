@@ -188,8 +188,8 @@ const KINDS: { id: BottleKind; label: string }[] = [
     </template>
 
     <div class="spacer"></div>
-    <p class="hint">Сначала открывается то, чем кормили в прошлый раз</p>
-    <p class="hint">Поел снова через 15 минут — это уже новое кормление</p>
+    <p class="hint">Сразу выбрано то, чем кормили в прошлый раз</p>
+    <p class="hint">Поел снова через 15 минут — начните новое кормление</p>
     <button type="button" class="btn-primary" :disabled="!feeding" @click="finish">
       <Icon name="check" :size="24" />Закончить кормление
     </button>

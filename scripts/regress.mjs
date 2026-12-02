@@ -233,7 +233,7 @@ await check('S2 вход неподтверждённым — только эк�
   await dropUser(email);
 });
 
-await check('S4 подтвердил почту, приложение перезапустилось — пускает, а не «Не удалось загрузить» (ревью H1)', async () => {
+await check('S4 подтвердил почту, приложение перезапустилось — пускает, а не «Не получилось загрузить» (ревью H1)', async () => {
   const email = 'reload-after-verify@example.test';
   await dropUser(email);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
@@ -291,7 +291,7 @@ async function putRules(content) {
 }
 const RULES = readFileSync('firestore.rules', 'utf8');
 
-await check('S6 подписки отклонены — «Не удалось загрузить» и «Повторить», а не первый запуск', async () => {
+await check('S6 подписки отклонены — «Не получилось загрузить» и «Повторить», а не первый запуск', async () => {
   await putRules("rules_version = '2';\nservice cloud.firestore { match /databases/{d}/documents { match /{p=**} { allow read, write: if false; } } }");
   try {
     const p = await page('mom@example.test', { welcomed: false });

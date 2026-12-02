@@ -78,7 +78,7 @@ export const sendDueReminders = onSchedule(
   }
 );
 
-/** «Прислать тестовый пуш» — на телефоны своего аккаунта; данные аккаунта — только после подтверждения почты. */
+/** «Прислать пробное уведомление» — на телефоны своего аккаунта; данные аккаунта — только после подтверждения почты. */
 export const sendTestPush = onCall({ region: REGION, secrets: [VAPID_PRIVATE_KEY] }, async (req) => {
   const uid = req.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Нужно войти');
@@ -87,7 +87,7 @@ export const sendTestPush = onCall({ region: REGION, secrets: [VAPID_PRIVATE_KEY
   const payload = {
     web_push: 8030,
     notification: {
-      title: 'Тестовое уведомление',
+      title: 'Пробное уведомление',
       body: 'Уведомления на этом телефоне работают',
       navigate: APP_URL.value(),
       tag: 'test'

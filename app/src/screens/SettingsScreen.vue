@@ -5,7 +5,7 @@ import BottomNav from '../components/BottomNav.vue';
 import PushCard from '../components/PushCard.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
-import { downloadCsv } from '../data/exportCsv';
+import { downloadCsv, exportError } from '../data/exportCsv';
 import { dropPush } from '../push/push';
 import { applyTheme, theme, THEMES, type ThemeId } from '../theme/theme';
 import { uid, session } from '../state/session';
@@ -28,9 +28,7 @@ async function exportCsv() {
   try {
     await downloadCsv(uid());
   } catch (e) {
-    // Отмена «Поделиться» — не ошибка; без сети выгрузка не собирается (неполный файл хуже, чем никакого).
-    if (!(e instanceof Error && e.name === 'AbortError'))
-      csvError.value = 'Для выгрузки нужен интернет. Попробуйте, когда появится сеть.';
+    csvError.value = exportError(e);
   } finally {
     busy.value = false;
   }
@@ -79,7 +77,7 @@ async function out() {
 
     <div class="links">
       <button type="button" class="link-btn" :disabled="busy" @click="exportCsv">
-        {{ busy ? 'Готовлю…' : 'Выгрузить записи (CSV)' }}
+        {{ busy ? 'Готовлю файл…' : 'Выгрузить все записи в файл' }}
       </button>
       <button type="button" class="link-btn quiet" @click="out">Выйти</button>
     </div>

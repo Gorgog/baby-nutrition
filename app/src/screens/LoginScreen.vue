@@ -4,8 +4,9 @@
 import { computed, ref } from 'vue';
 import { resetPassword, signIn, signUp } from '../data/repo';
 import { session } from '../state/session';
+import { authMessage, SHORT_PASSWORD, type AuthMode } from '../domain/authText';
 
-type Mode = 'in' | 'up' | 'reset';
+type Mode = AuthMode;
 const mode = ref<Mode>('in');
 const email = ref('');
 const password = ref('');
@@ -26,21 +27,11 @@ function go(m: Mode) {
   notice.value = '';
 }
 
-const SHORT_PASSWORD = 'Пароль слишком короткий — нужно не меньше 6 символов.';
 const RESET_SENT = 'Если с этой почтой есть аккаунт, мы отправили письмо со ссылкой для нового пароля. Письма нет — загляните в «Спам».';
 
-/** Коды ошибок Firebase Auth → по-человечески. Неизвестный код — общий текст, без технических слов. */
+/** Коды ошибок Firebase Auth → по-человечески (domain/authText.ts). */
 function explain(e: unknown): string {
-  const code = (e as { code?: string })?.code ?? '';
-  if (code === 'auth/email-already-in-use') return 'С этой почтой уже есть аккаунт. Войдите или восстановите пароль.';
-  if (code === 'auth/weak-password') return SHORT_PASSWORD;
-  if (code === 'auth/invalid-email') return 'В адресе почты ошибка. Проверьте, как он написан.';
-  if (code === 'auth/too-many-requests') return 'Слишком много попыток. Подождите несколько минут и попробуйте снова.';
-  if (code === 'auth/network-request-failed') return 'Нет интернета. Подключитесь к сети и попробуйте снова.';
-  // Firebase не говорит, чего нет — почты или верного пароля: так чужой не узнает, чья почта зарегистрирована.
-  if (mode.value === 'in') return 'Неверная почта или пароль.';
-  if (mode.value === 'up') return 'Не получилось создать аккаунт. Попробуйте ещё раз.';
-  return 'Не получилось отправить письмо. Попробуйте ещё раз.';
+  return authMessage((e as { code?: string })?.code ?? '', mode.value);
 }
 
 async function submit() {
@@ -85,7 +76,7 @@ async function submit() {
   <main class="screen login">
     <div class="spacer"></div>
     <h1 class="h">Кормления малыша</h1>
-    <p class="sub">Дневник кормлений, лекарств и подгузников. Записи сохраняются и без сети.</p>
+    <p class="sub">Дневник кормлений, лекарств и подгузников. Записи сохраняются и без интернета.</p>
     <form class="card" novalidate @submit.prevent="submit">
       <h2 class="form-title">{{ title }}</h2>
       <div class="field">

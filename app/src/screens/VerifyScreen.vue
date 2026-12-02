@@ -28,7 +28,7 @@ async function check() {
     // Подтверждён — router.ts сам уведёт дальше, когда загрузятся данные.
     if (!(await confirmVerified())) error.value = 'Почта пока не подтверждена. Откройте ссылку из письма, потом нажмите «Я подтвердил(а)».';
   } catch {
-    error.value = 'Нет интернета. Подключитесь к сети и попробуйте снова.';
+    error.value = 'Не получилось проверить. Проверьте интернет и попробуйте снова.';
   } finally {
     busy.value = false;
   }
@@ -40,7 +40,7 @@ async function resend() {
   try {
     await resendVerification();
     session.mailSent = true;
-    notice.value = 'Отправили новое письмо. Письма нет — загляните в «Спам».';
+    notice.value = 'Отправили новое письмо.';
     startPause();
   } catch (e) {
     error.value =

@@ -3,7 +3,12 @@ import { authMessage } from './authText';
 
 describe('authMessage — ошибки входа, регистрации и сброса пароля по-человечески (BN-texts)', () => {
   it('неверный пароль и несуществующая почта — один и тот же текст (не раскрываем, чья почта есть)', () => {
-    for (const code of ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials'])
+    for (const code of [
+      'auth/invalid-credential',
+      'auth/wrong-password',
+      'auth/user-not-found',
+      'auth/invalid-login-credentials'
+    ])
       expect(authMessage(code, 'in')).toBe('Неверная почта или пароль.');
   });
   it('прочий сбой входа — не «неверный пароль», а «не получилось войти» (ревью M1)', () => {
@@ -26,6 +31,8 @@ describe('authMessage — ошибки входа, регистрации и с�
   it('короткий пароль, ошибка в адресе, много попыток', () => {
     expect(authMessage('auth/weak-password', 'up')).toBe('Пароль слишком короткий — нужно не меньше 6 символов.');
     expect(authMessage('auth/invalid-email', 'in')).toBe('В адресе почты ошибка. Проверьте, как он написан.');
-    expect(authMessage('auth/too-many-requests', 'in')).toBe('Слишком много попыток. Подождите несколько минут и попробуйте снова.');
+    expect(authMessage('auth/too-many-requests', 'in')).toBe(
+      'Слишком много попыток. Подождите несколько минут и попробуйте снова.'
+    );
   });
 });
