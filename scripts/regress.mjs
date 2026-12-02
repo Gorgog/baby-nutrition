@@ -312,6 +312,13 @@ await check('S3 занятая почта и «Забыли пароль?» — 
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU' });
   const p = await ctx.newPage();
   await p.goto(APP + '/login');
+  // Неверный пароль и несуществующая почта — один ответ: чья почта зарегистрирована, не раскрываем (BN-texts).
+  for (const [mail, pw] of [['mom@example.test', 'wrong-pass-1'], ['nobody@example.test', 'test-pass-1']]) {
+    await p.getByLabel('Почта').fill(mail);
+    await p.getByLabel('Пароль').fill(pw);
+    await p.getByRole('button', { name: 'Войти' }).click();
+    await p.getByText('Неверная почта или пароль.').waitFor();
+  }
   await p.getByRole('button', { name: 'Создать аккаунт' }).click();
   await p.getByLabel('Почта').fill('mom@example.test');
   await p.getByLabel('Пароль').fill('test-pass-1');
@@ -323,6 +330,17 @@ await check('S3 занятая почта и «Забыли пароль?» — 
   await p.getByRole('button', { name: 'Прислать письмо' }).click();
   await p.getByText('Если с этой почтой есть аккаунт').waitFor();
   await ctx.close();
+});
+
+await check('W1 выгрузка с «Недели» без интернета — понятный текст, а не тишина (ревью BN-texts M3)', async () => {
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.getByRole('link', { name: 'Неделя' }).click();
+  await p.getByRole('button', { name: /Выгрузить/ }).waitFor();
+  await p.context().setOffline(true);
+  await p.getByRole('button', { name: /Выгрузить/ }).click();
+  await p.getByText('Для выгрузки нужен интернет').waitFor({ timeout: 15000 });
+  await p.context().close();
 });
 
 // ── BN-feeding: грудь и бутылочка в одной записи ──────────────────────
