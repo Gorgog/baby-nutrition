@@ -259,6 +259,19 @@ export function addDiaper(uid: string, kind: DiaperKind, at: Date) {
   fire(setDoc(newEventRef(uid), { type: 'diaper', startAt: ts(at), kind, ...stamp() }));
 }
 
+export function updateDiaper(uid: string, id: string, p: { kind?: DiaperKind; startAt?: Date }) {
+  const data: Record<string, unknown> = stamp();
+  if (p.kind) data.kind = p.kind;
+  if (p.startAt) data.startAt = ts(p.startAt);
+  fire(updateDoc(doc(db, 'users', uid, 'events', id), data));
+}
+
+export function updateMedicineEvent(uid: string, id: string, e: { name: string; amount: number; unit: MedicineUnit; at: Date }) {
+  fire(
+    updateDoc(doc(db, 'users', uid, 'events', id), { startAt: ts(e.at), name: e.name, amount: e.amount, unit: e.unit, ...stamp() })
+  );
+}
+
 export function deleteEvent(uid: string, id: string) {
   fire(deleteDoc(doc(db, 'users', uid, 'events', id)));
 }
@@ -281,6 +294,11 @@ export function saveMedicine(uid: string, m: { id?: string; name: string; usualA
   const ref = m.id ? doc(db, 'users', uid, 'medicines', m.id) : doc(collection(db, 'users', uid, 'medicines'));
   fire(setDoc(ref, { name: m.name, usualAmount: m.usualAmount, unit: m.unit, updatedAt: serverTimestamp() }));
   return ref.id;
+}
+
+/** Название из списка «добавляли раньше»; записанные приёмы хранят название у себя и не меняются. */
+export function deleteMedicine(uid: string, id: string) {
+  fire(deleteDoc(doc(db, 'users', uid, 'medicines', id)));
 }
 
 // ── Напоминание ───────────────────────────────────────────────────────

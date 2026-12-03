@@ -2,10 +2,12 @@
 import { computed } from 'vue';
 import Icon from '../components/Icon.vue';
 import BottomNav from '../components/BottomNav.vue';
-import { lastFeeding, now, runningFeeding, session, today, todayFeed } from '../state/session';
+import { lastFeeding, now, runningFeeding, session, today, todayFeed, uid } from '../state/session';
 import { babyAge, plural } from '../domain/age';
 import { clock, dose, hhmm, sinceText } from '../domain/format';
 import { feedingText, liveSummary } from '../domain/feeding';
+import { shiftReminder } from '../domain/reminder';
+import * as repo from '../data/repo';
 import type { DiaryEvent } from '../domain/types';
 
 const weekday = computed(() =>
@@ -31,8 +33,22 @@ const reminder = computed(() => {
   const end = lastFeeding.value?.endAt;
   const total = end ? r.dueAt.getTime() - end.getTime() : 0;
   const progress = total > 0 ? Math.min(100, Math.max(0, ((total - left) / total) * 100)) : 0;
-  return { at: hhmm(r.dueAt), left: left > 0 ? `через ${clock(left)}` : 'пора кормить', progress };
+  return { at: hhmm(r.dueAt), left: left > 0 ? `через ${clock(left)}` : 'пора кормить', progress, dueAt: r.dueAt };
 });
+
+// «+30 мин» / «+1 ч» (BN-edits): сдвиг напоминания от его срока; дальше двух суток — кнопки нет.
+const shifts = computed(() =>
+  reminder.value
+    ? [
+        { label: '+30 мин', min: 30 },
+        { label: '+1 ч', min: 60 }
+      ].filter((s) => shiftReminder(reminder.value!.dueAt, s.min, now.value))
+    : []
+);
+function shift(min: number) {
+  const at = reminder.value && shiftReminder(reminder.value.dueAt, min, new Date());
+  if (at) repo.setReminder(uid(), at);
+}
 
 const stats = computed(() => [
   { value: today.value.feedings, label: plural(today.value.feedings, ['кормление', 'кормления', 'кормлений']), cls: '' },
@@ -51,8 +67,10 @@ function row(e: DiaryEvent) {
       amount: feedingText(e, now.value),
       to: e.endAt ? `/feeding/${e.id}/done` : '/feeding'
     };
-  if (e.type === 'medicine') return { time: hhmm(e.startAt), what: e.name, amount: dose(e.amount, e.unit), to: '' };
-  return { time: hhmm(e.startAt), what: `Подгузник · ${DIAPER[e.kind]}`, amount: '', to: '' };
+  // Подгузник и лекарство открываются, как кормление: поправить или удалить (BN-edits).
+  if (e.type === 'medicine')
+    return { time: hhmm(e.startAt), what: e.name, amount: dose(e.amount, e.unit), to: `/medicine/${e.id}` };
+  return { time: hhmm(e.startAt), what: `Подгузник · ${DIAPER[e.kind]}`, amount: '', to: `/diaper/${e.id}` };
 }
 const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })));
 </script>
@@ -86,6 +104,9 @@ const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })
           ><Icon name="bell" :size="18" /> Напомню в <b>{{ reminder.at }}</b> · {{ reminder.left }}</span
         >
         <div class="track"><div class="fill" :style="{ width: reminder.progress + '%' }"></div></div>
+        <div v-if="shifts.length" class="shift">
+          <button v-for="s in shifts" :key="s.min" type="button" class="shift-btn" @click="shift(s.min)">{{ s.label }}</button>
+        </div>
       </div>
     </section>
 
@@ -158,6 +179,21 @@ const feed = computed(() => todayFeed.value.map((e) => ({ id: e.id, ...row(e) })
 }
 .rem-line svg {
   color: var(--link);
+}
+.shift {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.shift-btn {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--soft-border);
+  background: var(--soft);
+  color: var(--link);
+  font-size: 15px;
+  font-weight: 700;
 }
 .track {
   height: 6px;
