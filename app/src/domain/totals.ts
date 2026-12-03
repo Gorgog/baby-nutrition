@@ -1,10 +1,10 @@
 import { addDays, sameDay, startOfDay } from './day';
-import { breastSecs } from './feeding';
+import { bottleMl, breastSecs } from './feeding';
 import type { DiaryEvent, FeedingEvent } from './types';
 
 export interface DayTotals {
   feedings: number;
-  /** Мл из бутылочки. */
+  /** Мл из бутылочки — молоко и смесь вместе. */
   ml: number;
   /** Секунды у груди, с идущим таймером на момент `now`. */
   breastSec: number;
@@ -20,7 +20,7 @@ export function dayTotals(events: readonly DiaryEvent[], day: Date, now: Date = 
     if (!sameDay(e.startAt, day)) continue;
     if (e.type === 'feeding') {
       t.feedings++;
-      t.ml += e.ml;
+      t.ml += bottleMl(e);
       t.breastSec += breastSecs(e, now);
     } else if (e.type === 'medicine') {
       t.medicines++;
@@ -66,7 +66,7 @@ export function feedingInProgress(events: readonly DiaryEvent[]): FeedingEvent |
 }
 
 /**
- * Пустые идущие кормления (без мл и без засечённой груди), начатые в пределах 10 минут от `kept`: двойники от
+ * Пустые идущие кормления (без мл и без засечённой груди ни с одной стороны), начатые в пределах 10 минут от `kept`: двойники от
  * одновременного «Начать» на двух телефонах.
  */
 export function duplicateRunning(events: readonly DiaryEvent[], kept: FeedingEvent): FeedingEvent[] {
@@ -76,8 +76,8 @@ export function duplicateRunning(events: readonly DiaryEvent[], kept: FeedingEve
       e.type === 'feeding' &&
       e.id !== kept.id &&
       e.endAt === null &&
-      e.ml === 0 &&
-      !(e.breastSec ?? 0) &&
+      bottleMl(e) === 0 &&
+      e.leftSec + e.rightSec + e.otherSec === 0 &&
       !e.breastSince &&
       Math.abs(e.startAt.getTime() - kept.startAt.getTime()) <= WINDOW
   );

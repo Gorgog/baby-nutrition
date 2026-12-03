@@ -1,16 +1,17 @@
 <script setup lang="ts">
-// Кормление идёт (дизайн Б2, BN-feeding): одна запись — грудь (таймер в базе) и бутылочка (мл, молоко или смесь).
-// Смена вкладки ставит таймер груди на паузу и ничего не обнуляет; мл бутылочки остаются в записи.
+// Кормление идёт (дизайн Б2, BN-feeding; BN-edits): одна запись — грудь (левая и правая, у каждой свой таймер в базе)
+// и бутылочка (молоко и смесь, у каждого свои мл). Смена вкладки или стороны ставит идущий таймер на паузу (или
+// переводит его на другую сторону) и ничего не обнуляет; мл молока и смеси остаются в записи.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import BackHeader from '../components/BackHeader.vue';
 import Icon from '../components/Icon.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
-import { bottleKindOf, breastSecs, defaultTab, liveSummary, openTab, type FeedTab } from '../domain/feeding';
+import { defaultTab, lastSide, liveSummary, openTab, runningSide, sideName, sideSecs, type FeedTab } from '../domain/feeding';
 import { hhmm, stopwatch } from '../domain/format';
 import { duplicateRunning } from '../domain/totals';
-import type { BottleKind } from '../domain/types';
+import type { BottleKind, BreastSide } from '../domain/types';
 import { uid, now, lastFeeding, runningFeeding, session } from '../state/session';
 
 const router = useRouter();
@@ -18,31 +19,39 @@ const STEPS = [1, 5, 10, 20, 40, 50];
 const editing = ref(false);
 const typed = ref('');
 const tab = ref<FeedTab>('breast');
+const kind = ref<BottleKind>('milk');
+const side = ref<BreastSide>('left');
 
 // Экран открывается только после первого снимка записей (session.ready, ревью H1): идущее кормление уже видно,
 // второе не заводится. Новое кормление снимает старое напоминание — иначе «пора кормить» придёт посреди него (M3).
 // Вкладка и вид бутылочки по умолчанию — то, чем кормили в прошлый раз.
 onMounted(() => {
   if (!session.uid) return;
-  if (runningFeeding.value) {
-    tab.value = openTab(runningFeeding.value, lastFeeding.value);
+  const run = runningFeeding.value;
+  if (run) {
+    tab.value = openTab(run, lastFeeding.value);
+    kind.value = run.formulaMl > run.milkMl ? 'formula' : run.milkMl ? 'milk' : defaultTab(lastFeeding.value).bottleKind;
+    if (run.breastSide) side.value = run.breastSide;
     return;
   }
   const d = defaultTab(lastFeeding.value);
   tab.value = d.tab;
-  repo.startFeeding(uid(), new Date(), d.bottleKind);
+  kind.value = d.bottleKind;
+  repo.startFeeding(uid(), new Date());
   repo.clearReminder(uid());
 });
 
 const feeding = computed(() => runningFeeding.value);
-const ml = computed(() => feeding.value?.ml ?? 0);
-const kind = computed<BottleKind>(() => (feeding.value ? bottleKindOf(feeding.value) : 'milk'));
+const ml = computed(() => (feeding.value ? (kind.value === 'milk' ? feeding.value.milkMl : feeding.value.formulaMl) : 0));
 const elapsed = computed(() =>
   feeding.value ? stopwatch((now.value.getTime() - feeding.value.startAt.getTime()) / 1000) : '00:00'
 );
-const bsec = computed(() => (feeding.value ? breastSecs(feeding.value, now.value) : 0));
-const running = computed(() => !!feeding.value?.breastSince);
+const secsOf = (s: BreastSide) => (feeding.value ? sideSecs(feeding.value, s, now.value) : 0);
+const bsec = computed(() => secsOf(side.value));
+const runSide = computed(() => (feeding.value ? runningSide(feeding.value) : null));
+const running = computed(() => runSide.value === side.value);
 const summary = computed(() => (feeding.value ? liveSummary(feeding.value, now.value) : ''));
+const prevSide = computed(() => lastSide(lastFeeding.value));
 const breastHint = computed(() =>
   running.value
     ? 'время идёт — менять грудь можно, не останавливая'
@@ -52,34 +61,41 @@ const breastHint = computed(() =>
 );
 const breastCta = computed(() => (running.value ? 'Стоп' : bsec.value ? 'Продолжить' : 'Засечь время'));
 
-function patch(p: repo.FeedingPatch) {
-  if (feeding.value) repo.updateFeeding(uid(), feeding.value.id, p);
-}
-function breast(run: boolean) {
-  if (feeding.value) repo.setBreastRunning(uid(), feeding.value, run);
+function breast(cmd: BreastSide | 'stop') {
+  if (feeding.value) repo.setBreast(uid(), feeding.value, cmd);
 }
 function pickTab(t: FeedTab) {
   // Набранное, но не подтверждённое число мл не пропадает (ревью M2); уход с груди — пауза, время остаётся в записи.
   if (editing.value) closeEdit();
-  if (t !== 'breast' && running.value) breast(false);
+  if (t !== 'breast' && runSide.value) breast('stop');
   tab.value = t;
 }
-const toggleBreast = () => breast(!running.value);
+/** Другая грудь: идёт таймер — он переходит на неё одной записью; на паузе — только выбор. */
+function pickSide(s: BreastSide) {
+  side.value = s;
+  if (runSide.value && runSide.value !== s) breast(s);
+}
+function pickKind(k: BottleKind) {
+  if (editing.value) closeEdit();
+  kind.value = k;
+}
+const toggleBreast = () => breast(running.value ? 'stop' : side.value);
 function setMl(v: number) {
-  patch({ ml: Math.max(0, Math.min(2000, v)) });
+  if (feeding.value) repo.setBottleMl(uid(), feeding.value, kind.value, v);
 }
 function openEdit() {
   typed.value = String(ml.value || '');
   editing.value = true;
 }
+/** Пустое поле при подтверждении — 0 мл (стёр число — значит не пил). */
 function closeEdit() {
   const v = parseInt(typed.value, 10);
-  if (!Number.isNaN(v)) setMl(v);
+  setMl(Number.isNaN(v) ? 0 : v);
   editing.value = false;
 }
 const start = computed({
   get: () => feeding.value?.startAt ?? new Date(),
-  set: (d: Date) => patch({ startAt: d })
+  set: (d: Date) => feeding.value && repo.setFeedingTimes(uid(), feeding.value.id, { startAt: d })
 });
 
 function finish() {
@@ -111,6 +127,10 @@ const KINDS: { id: BottleKind; label: string }[] = [
   { id: 'milk', label: 'Молоко' },
   { id: 'formula', label: 'Смесь' }
 ];
+const SIDES: { id: BreastSide; label: string }[] = [
+  { id: 'left', label: 'Левая' },
+  { id: 'right', label: 'Правая' }
+];
 </script>
 
 <template>
@@ -139,7 +159,21 @@ const KINDS: { id: BottleKind; label: string }[] = [
           {{ t.label }}
         </button>
       </div>
-      <div v-if="tab === 'bottle'" role="radiogroup" aria-label="Что в бутылочке" class="pills">
+      <div v-if="tab === 'breast'" role="radiogroup" aria-label="Какая грудь" class="pills">
+        <button
+          v-for="b in SIDES"
+          :key="b.id"
+          type="button"
+          role="radio"
+          :aria-checked="side === b.id"
+          :class="{ on: side === b.id }"
+          @click="pickSide(b.id)"
+        >
+          <span class="dot" aria-hidden="true"><span></span></span>{{ b.label }}
+          <span class="pill-val tabular">{{ stopwatch(secsOf(b.id)) }}</span>
+        </button>
+      </div>
+      <div v-else role="radiogroup" aria-label="Что в бутылочке" class="pills">
         <button
           v-for="k in KINDS"
           :key="k.id"
@@ -147,17 +181,19 @@ const KINDS: { id: BottleKind; label: string }[] = [
           role="radio"
           :aria-checked="kind === k.id"
           :class="{ on: kind === k.id }"
-          @click="patch({ bottleKind: k.id })"
+          @click="pickKind(k.id)"
         >
           <span class="dot" aria-hidden="true"><span></span></span>{{ k.label }}
+          <span class="pill-val tabular">{{ k.id === 'milk' ? (feeding?.milkMl ?? 0) : (feeding?.formulaMl ?? 0) }} мл</span>
         </button>
       </div>
+      <p v-if="tab === 'breast' && prevSide" class="prev">В прошлый раз последней была {{ sideName(prevSide) }}</p>
       <p v-if="summary" class="summary">В этом кормлении: {{ summary }}</p>
     </div>
 
     <template v-if="tab === 'breast'">
       <section class="big-num">
-        <span class="label">У груди</span>
+        <span class="label">{{ side === 'left' ? 'Левая грудь' : 'Правая грудь' }}</span>
         <span class="num tabular">{{ stopwatch(bsec) }}</span>
         <span class="label">{{ breastHint }}</span>
       </section>
@@ -168,7 +204,7 @@ const KINDS: { id: BottleKind; label: string }[] = [
 
     <template v-else>
       <section class="big-num">
-        <span class="label">Выпил ({{ kind === 'formula' ? 'смесь' : 'сцеженное молоко' }})</span>
+        <span class="label">Выпил {{ kind === 'formula' ? 'смеси' : 'сцеженного молока' }}</span>
         <form v-if="editing" class="edit" @submit.prevent="closeEdit">
           <label for="ml-input" class="sr-only">Сколько выпил, мл</label>
           <input id="ml-input" v-model="typed" type="number" inputmode="numeric" min="0" max="2000" />
@@ -246,9 +282,10 @@ const KINDS: { id: BottleKind; label: string }[] = [
   gap: 10px;
 }
 .pills button {
+  flex: 1;
+  max-width: 180px;
   height: 44px;
-  min-width: 132px;
-  padding: 0 18px 0 12px;
+  padding: 0 14px 0 12px;
   border-radius: 22px;
   border: 1px solid var(--border);
   background: var(--card);
@@ -284,6 +321,16 @@ const KINDS: { id: BottleKind; label: string }[] = [
 }
 .on .dot span {
   background: var(--accent);
+}
+.pill-val {
+  margin-left: auto;
+  font-weight: 700;
+}
+.prev {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
 }
 .summary {
   margin: 0;

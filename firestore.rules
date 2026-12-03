@@ -32,18 +32,34 @@ service cloud.firestore {
         && d.updatedAt is timestamp;
     }
 
+    // Старый формат кормления (до BN-edits, признак — поле ml): как был. Запись либо целиком старая, либо целиком
+    // новая — старый сайт из кэша телефона не допишет свои поля в новую запись и не испортит её.
+    function feedingOld(d) {
+      return d.keys().hasOnly(['type', 'startAt', 'endAt', 'ml', 'bottleKind', 'breastSec', 'breastSince', 'updatedAt'])
+        && okNumber(d.ml, 2000)
+        && (!('bottleKind' in d) || d.bottleKind in ['milk', 'formula'])
+        && (!('breastSec' in d) || okNumber(d.breastSec, 86400))
+        && (!('breastSince' in d) || d.breastSince == null || d.breastSince is timestamp);
+    }
+
+    // Новый формат (BN-edits): молоко и смесь — свои мл, у левой и правой груди своё время; otherSec — «грудь без
+    // стороны» из переписанных старых записей. Таймер идёт — сторона обязательна.
+    function feedingNew(d) {
+      return d.keys().hasOnly(['type', 'startAt', 'endAt', 'milkMl', 'formulaMl', 'leftSec', 'rightSec', 'otherSec',
+          'breastSide', 'breastSince', 'updatedAt'])
+        && okNumber(d.milkMl, 2000) && okNumber(d.formulaMl, 2000)
+        && okNumber(d.leftSec, 86400) && okNumber(d.rightSec, 86400)
+        && (!('otherSec' in d) || okNumber(d.otherSec, 86400))
+        && (!('breastSide' in d) || d.breastSide in ['left', 'right'])
+        && (!('breastSince' in d) || d.breastSince == null || (d.breastSince is timestamp && 'breastSide' in d));
+    }
+
     function validEvent() {
       let d = request.resource.data;
       let common = d.startAt is timestamp && d.updatedAt is timestamp;
       return common && (
-        (d.type == 'feeding'
-          && d.keys().hasOnly(['type', 'startAt', 'endAt', 'ml', 'bottleKind', 'breastSec', 'breastSince', 'updatedAt'])
-          && (d.endAt == null || d.endAt is timestamp)
-          && okNumber(d.ml, 2000)
-          // Грудь и бутылочка — одна запись (BN-feeding); поля необязательны: старые записи их не знают.
-          && (!('bottleKind' in d) || d.bottleKind in ['milk', 'formula'])
-          && (!('breastSec' in d) || okNumber(d.breastSec, 86400))
-          && (!('breastSince' in d) || d.breastSince == null || d.breastSince is timestamp))
+        (d.type == 'feeding' && (d.endAt == null || d.endAt is timestamp)
+          && ('ml' in d ? feedingOld(d) : feedingNew(d)))
         || (d.type == 'medicine'
           && d.keys().hasOnly(['type', 'startAt', 'name', 'amount', 'unit', 'updatedAt'])
           && d.name is string && d.name.size() > 0 && d.name.size() <= 80
@@ -55,25 +71,41 @@ service cloud.firestore {
       );
     }
 
-    // Таймер груди в общей записи (BN-feeding): телефон пишет сразу по своему снимку (экран отвечает мгновенно, работает
-    // офлайн), а запись по устаревшему снимку второго телефона база отклоняет — SDK откатит её, экран покажет правду.
-    // Конец кормления не снимают: «Засечь» и «Стоп» пишут endAt: null — по уже законченному кормлению их отклонит.
-    // Пока кормление идёт: «Продолжить» — только с паузы и с тем же накопленным (не по чужому снимку из офлайн-очереди);
-    // «Стоп» — только идущего таймера и не меньше накопленного. Верхней границы по часам сервера нет: телефон со
-    // спешащими часами иначе не смог бы поставить паузу (3-й круг ревью M1). Законченное правится руками свободно.
+    // Таймер груди в общей записи (BN-feeding, две стороны — BN-edits): телефон пишет сразу по своему снимку (экран
+    // отвечает мгновенно, работает офлайн), а запись по устаревшему снимку второго телефона база отклоняет — SDK
+    // откатит её, экран покажет правду. Конец кормления не снимают: «Засечь» и «Стоп» пишут endAt: null — по уже
+    // законченному кормлению их отклонит. Пока кормление идёт: старт — только с паузы и с тем же накопленным; «Стоп» —
+    // только идущей стороны и не меньше накопленного; смена стороны на ходу — одной записью: накопленное уходящей не
+    // меньше, остальные как были. Верхней границы по часам сервера нет: телефон со спешащими часами иначе не смог бы
+    // поставить паузу (3-й круг ревью BN-feeding M1). Законченное правится руками свободно. Старая запись: сторона
+    // идущего отрезка — 'other', её накопленное — breastSec (переписывание кладёт его в otherSec).
+    function sec(d, s) {
+      return s == 'left' ? d.get('leftSec', 0) : (s == 'right' ? d.get('rightSec', 0) : d.get('otherSec', d.get('breastSec', 0)));
+    }
+
+    function bankOk(o, n, s, moving) {
+      return s == moving ? sec(n, s) >= sec(o, s) : sec(n, s) == sec(o, s);
+    }
+
+    function banksOk(o, n, moving) {
+      return bankOk(o, n, 'left', moving) && bankOk(o, n, 'right', moving) && bankOk(o, n, 'other', moving);
+    }
+
     function breastUpdateOk() {
       let o = resource.data;
       let n = request.resource.data;
       let oSince = o.get('breastSince', null);
       let nSince = n.get('breastSince', null);
-      let oSec = o.get('breastSec', 0);
-      let nSec = n.get('breastSec', 0);
+      let oSide = o.get('breastSide', 'other');
+      let nSide = n.get('breastSide', 'other');
+      let live = o.get('endAt', null) == null;
       return o.type != 'feeding'
-        || (o.get('endAt', null) != null && n.get('endAt', null) != null)
-        || (o.get('endAt', null) == null && (
-          (nSince == oSince && nSec == oSec)
-          || (oSince == null && nSince != null && nSec == oSec)
-          || (oSince != null && nSince == null && nSec >= oSec)));
+        || (!live && n.get('endAt', null) != null)
+        || (live && (
+          (nSince == oSince && nSide == oSide && banksOk(o, n, 'none'))
+          || (oSince == null && nSince != null && banksOk(o, n, 'none'))
+          || (oSince != null && nSince == null && nSide == oSide && banksOk(o, n, oSide))
+          || (oSince != null && nSince != null && nSide != oSide && nSide != 'other' && banksOk(o, n, oSide))));
     }
 
     match /users/{uid} {

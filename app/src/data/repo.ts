@@ -4,6 +4,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocsFromServer,
   onSnapshot,
@@ -27,8 +28,8 @@ import {
 } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../firebase';
-import { BREAST_MAX_SEC, breastIntent, finishPatch } from '../domain/feeding';
-import type { BottleKind, DiaperKind, DiaryEvent, FeedingEvent, Medicine, MedicineUnit } from '../domain/types';
+import { breastEditPatch, breastIntent, finishPatch, mlPatch, type Bank } from '../domain/feeding';
+import type { BottleKind, BreastSide, DiaperKind, DiaryEvent, FeedingEvent, Medicine, MedicineUnit } from '../domain/types';
 
 /** Профиль аккаунта: пока только дата рождения малыша. */
 export interface Profile {
@@ -134,17 +135,24 @@ function parseEvent(id: string, d: DocumentData): DiaryEvent | null {
   const startAt = toDate(d.startAt);
   if (!startAt) return null;
   const base = { id, startAt };
-  if (d.type === 'feeding')
+  if (d.type === 'feeding') {
+    // Старая запись (до BN-edits, есть поле ml): мл — молоко или смесь по bottleKind, грудь — «без стороны».
+    const legacy = 'ml' in d;
+    const ml = Number(d.ml ?? 0);
     return {
       ...base,
       type: 'feeding',
       endAt: toDate(d.endAt),
-      ml: Number(d.ml ?? 0),
-      // Старые записи (до BN-feeding) полей груди и вида бутылочки не знают: молоко, грудь 0.
-      bottleKind: d.bottleKind === 'formula' ? 'formula' : 'milk',
-      breastSec: Number(d.breastSec ?? 0),
-      breastSince: toDate(d.breastSince)
+      milkMl: legacy ? (d.bottleKind === 'formula' ? 0 : ml) : Number(d.milkMl ?? 0),
+      formulaMl: legacy ? (d.bottleKind === 'formula' ? ml : 0) : Number(d.formulaMl ?? 0),
+      leftSec: Number(d.leftSec ?? 0),
+      rightSec: Number(d.rightSec ?? 0),
+      otherSec: Number((legacy ? d.breastSec : d.otherSec) ?? 0),
+      breastSide: d.breastSide === 'left' || d.breastSide === 'right' ? d.breastSide : null,
+      breastSince: toDate(d.breastSince),
+      ...(legacy ? { legacy: true } : {})
     };
+  }
   if (d.type === 'medicine')
     return { ...base, type: 'medicine', name: String(d.name), amount: Number(d.amount), unit: d.unit as MedicineUnit };
   if (d.type === 'diaper') return { ...base, type: 'diaper', kind: d.kind as DiaperKind };
@@ -175,16 +183,17 @@ export async function allEvents(uid: string): Promise<DiaryEvent[]> {
 const newEventRef = (uid: string) => doc(collection(db, 'users', uid, 'events'));
 const stamp = () => ({ updatedAt: serverTimestamp() });
 
-export function startFeeding(uid: string, startAt: Date, bottleKind: BottleKind = 'milk'): string {
+export function startFeeding(uid: string, startAt: Date): string {
   const ref = newEventRef(uid);
   fire(
     setDoc(ref, {
       type: 'feeding',
       startAt: ts(startAt),
       endAt: null,
-      ml: 0,
-      bottleKind,
-      breastSec: 0,
+      milkMl: 0,
+      formulaMl: 0,
+      leftSec: 0,
+      rightSec: 0,
       breastSince: null,
       ...stamp()
     })
@@ -192,50 +201,52 @@ export function startFeeding(uid: string, startAt: Date, bottleKind: BottleKind 
   return ref.id;
 }
 
-export interface FeedingPatch {
-  ml?: number;
-  startAt?: Date;
-  endAt?: Date | null;
-  bottleKind?: BottleKind;
-  breastSec?: number;
-  /** Время телефона, не серверное: второй телефон считает таймер от него же. */
-  breastSince?: Date | null;
+/** Старые поля уходят той же записью, что приносит новые: запись либо целиком старая, либо целиком новая (BN-edits). */
+const LEGACY_DROP = { ml: deleteField(), bottleKind: deleteField(), breastSec: deleteField() };
+
+/** Патч из domain/feeding → в базу: даты — Timestamp; старая запись переписывается целиком. */
+function writeFeeding(uid: string, f: FeedingEvent, patch: Record<string, unknown> | null) {
+  if (!patch) return;
+  const data: Record<string, unknown> = { ...(f.legacy && 'milkMl' in patch ? LEGACY_DROP : {}), ...stamp() };
+  for (const [k, v] of Object.entries(patch)) data[k] = v instanceof Date ? ts(v) : v;
+  fire(updateDoc(doc(db, 'users', uid, 'events', f.id), data));
 }
 
-function feedingData(patch: FeedingPatch): Record<string, unknown> {
-  const data: Record<string, unknown> = { updatedAt: serverTimestamp() };
-  if (patch.ml !== undefined) data.ml = Math.max(0, Math.min(2000, Math.round(patch.ml)));
-  if (patch.bottleKind) data.bottleKind = patch.bottleKind;
-  if (patch.breastSec !== undefined) data.breastSec = Math.max(0, Math.min(BREAST_MAX_SEC, Math.round(patch.breastSec)));
-  if (patch.breastSince !== undefined) data.breastSince = patch.breastSince ? ts(patch.breastSince) : null;
-  if (patch.startAt) data.startAt = ts(patch.startAt);
-  if (patch.endAt !== undefined) data.endAt = patch.endAt ? ts(patch.endAt) : null;
-  return data;
-}
-
-export function updateFeeding(uid: string, id: string, patch: FeedingPatch) {
-  fire(updateDoc(doc(db, 'users', uid, 'events', id), feedingData(patch)));
+/** Начало и конец — правятся в любом формате записи, без переписывания. */
+export function setFeedingTimes(uid: string, id: string, t: { startAt?: Date; endAt?: Date }) {
+  const data: Record<string, unknown> = stamp();
+  if (t.startAt) data.startAt = ts(t.startAt);
+  if (t.endAt) data.endAt = ts(t.endAt);
+  fire(updateDoc(doc(db, 'users', uid, 'events', id), data));
 }
 
 /**
- * «Засечь время» / «Продолжить» (run) или «Стоп» / уход с вкладки «Грудь» (!run) — сразу, по снимку телефона и
- * времени нажатия: экран отвечает мгновенно и без сети. Запись по устаревшему снимку (второй телефон уже нажал)
- * отклонят правила базы, SDK откатит её — экран покажет состояние с сервера (ревью BN-feeding, 2-й круг).
+ * Нажатие стороны груди или «Стоп» — сразу, по снимку телефона и времени нажатия: экран отвечает мгновенно и без
+ * сети. Запись по устаревшему снимку (второй телефон уже нажал) отклонят правила базы, SDK откатит её — экран покажет
+ * состояние с сервера (ревью BN-feeding, 2-й круг).
  */
-export function setBreastRunning(uid: string, local: FeedingEvent, run: boolean) {
-  const p = breastIntent(local, run, new Date());
-  if (p) updateFeeding(uid, local.id, p);
+export function setBreast(uid: string, local: FeedingEvent, cmd: BreastSide | 'stop') {
+  writeFeeding(uid, local, breastIntent(local, cmd, new Date()));
+}
+
+export function setBottleMl(uid: string, local: FeedingEvent, kind: BottleKind, ml: number) {
+  writeFeeding(uid, local, mlPatch(local, kind, ml, new Date()));
+}
+
+/** Правка минут стороны в законченном кормлении. */
+export function setBreastSecs(uid: string, local: FeedingEvent, side: Bank, sec: number) {
+  writeFeeding(uid, local, breastEditPatch(local, side, sec, new Date()));
 }
 
 /**
- * «Закончить кормление»: сначала пауза идущего таймера, потом конец — отдельными записями. Отклонят паузу
- * (устаревший снимок) — конец всё равно ляжет, а счёт идущего отрезка остановится на нём (`breastSecs`).
+ * «Закончить кормление»: сначала пауза идущего таймера (и переписывание старой записи), потом конец — отдельными
+ * записями. Отклонят паузу (устаревший снимок) — конец всё равно ляжет, а счёт идущего отрезка остановится на нём.
  */
 export function finishFeeding(uid: string, local: FeedingEvent, at: Date) {
-  const { endAt, ...breast } = finishPatch(local, at);
+  const { endAt, ...rest } = finishPatch(local, at);
   // Пауза — ещё «кормление идёт» (endAt: null): закончил ли его уже второй телефон, проверят правила.
-  if ('breastSince' in breast) updateFeeding(uid, local.id, { ...breast, endAt: null });
-  updateFeeding(uid, local.id, { endAt });
+  if (Object.keys(rest).length) writeFeeding(uid, local, { ...rest, endAt: null });
+  setFeedingTimes(uid, local.id, { endAt: endAt as Date });
 }
 
 export function addMedicineEvent(uid: string, e: { name: string; amount: number; unit: MedicineUnit; at: Date }) {

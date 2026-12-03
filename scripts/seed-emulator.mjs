@@ -71,16 +71,24 @@ for (let day = 6; day >= 0; day--) {
     if (end.toMillis() > Date.now()) return;
     const ml = 30 + ((day * 7 + i * 5) % 25);
     const breastSec = (10 + ((day * 3 + i * 7) % 11)) * 60 + 15;
-    // Виды кормлений (BN-feeding): грудь; бутылочка — старая запись без новых полей (молоко); смесь; грудь + докорм смесью.
+    // Виды кормлений (BN-edits): левая и правая грудь; молоко; смесь; грудь + докорм молоком и смесью. Самые старые
+    // (6 дней назад) — в формате до BN-edits (поле ml): приложение читает оба.
     const kind = (day + i) % 4;
+    const half = Math.round(breastSec / 2);
+    const side = i % 2 ? 'right' : 'left';
+    const empty = { milkMl: 0, formulaMl: 0, leftSec: 0, rightSec: 0, breastSince: null };
     const rec =
-      kind === 0
-        ? { ml: 0, bottleKind: 'milk', breastSec, breastSince: null }
-        : kind === 1
-          ? { ml }
-          : kind === 2
-            ? { ml, bottleKind: 'formula', breastSec: 0, breastSince: null }
-            : { ml: Math.round(ml / 2), bottleKind: 'formula', breastSec, breastSince: null };
+      day === 6
+        ? kind % 2
+          ? { ml, bottleKind: 'formula', breastSec: 0, breastSince: null }
+          : { ml: 0, bottleKind: 'milk', breastSec, breastSince: null }
+        : kind === 0
+          ? { ...empty, leftSec: breastSec - half, rightSec: half, breastSide: side }
+          : kind === 1
+            ? { ...empty, milkMl: ml }
+            : kind === 2
+              ? { ...empty, formulaMl: ml }
+              : { ...empty, leftSec: breastSec, milkMl: 20, formulaMl: Math.round(ml / 2), breastSide: 'left' };
     batch.set(ev(), {
       type: 'feeding',
       startAt: start,

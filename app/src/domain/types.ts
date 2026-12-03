@@ -12,17 +12,24 @@ export interface FeedingEvent extends EventBase {
   startAt: Date;
   /** null — кормление ещё идёт (видно на всех телефонах аккаунта). */
   endAt: Date | null;
-  /** Мл из бутылочки. */
-  ml: number;
-  /** Что в бутылочке; нет поля (старые записи) — молоко. */
-  bottleKind?: BottleKind;
-  /** Накоплено секунд у груди (без идущего отрезка). */
-  breastSec?: number;
-  /** Таймер груди идёт с этого момента (часы телефона); null/нет — на паузе. */
-  breastSince?: Date | null;
+  /** Мл молока и смеси из бутылочки — каждое своё число (BN-edits). */
+  milkMl: number;
+  formulaMl: number;
+  /** Накоплено секунд у левой и правой груди (без идущего отрезка). */
+  leftSec: number;
+  rightSec: number;
+  /** «Грудь без стороны» — время из записей до BN-edits. */
+  otherSec: number;
+  /** Сторона идущего отрезка, а на паузе — последняя запущенная; null — не запускали (или старая запись). */
+  breastSide: BreastSide | null;
+  /** Таймер груди идёт с этого момента (часы телефона); null — на паузе. */
+  breastSince: Date | null;
+  /** Запись в старом формате (поле ml): любая правка переписывает её целиком в новый. */
+  legacy?: boolean;
 }
 
 export type BottleKind = 'milk' | 'formula';
+export type BreastSide = 'left' | 'right';
 
 export interface MedicineEvent extends EventBase {
   type: 'medicine';

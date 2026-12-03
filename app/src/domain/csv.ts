@@ -1,8 +1,21 @@
 import { dateTime } from './format';
-import { bottleKindName, bottleKindOf, breastSecs } from './feeding';
+import { sideSecs } from './feeding';
 import type { DiaryEvent } from './types';
 
-const HEADER = ['Тип', 'Начало', 'Конец', 'Мл', 'Бутылочка', 'Грудь, мин', 'Лекарство', 'Количество', 'Единица', 'Подгузник'];
+const HEADER = [
+  'Тип',
+  'Начало',
+  'Конец',
+  'Молоко, мл',
+  'Смесь, мл',
+  'Левая, мин',
+  'Правая, мин',
+  'Грудь без стороны, мин',
+  'Лекарство',
+  'Количество',
+  'Единица',
+  'Подгузник'
+];
 const DIAPER = { poop: 'покакал', pee: 'пописал', both: 'покакал и пописал' } as const;
 
 function cell(v: string): string {
@@ -19,12 +32,14 @@ export function toCsv(events: readonly DiaryEvent[]): string {
       const start = dateTime(e.startAt);
       if (e.type === 'feeding') {
         // Минуты у груди — до десятых; идущий таймер — на момент выгрузки.
-        const min = Math.round(breastSecs(e, new Date()) / 6) / 10;
-        const kind = e.ml ? bottleKindName(bottleKindOf(e)) : '';
-        return ['Кормление', start, e.endAt ? dateTime(e.endAt) : '', num(e.ml), kind, num(min), '', '', '', ''];
+        const now = new Date();
+        const min = (s: 'left' | 'right' | 'other') => num(Math.round(sideSecs(e, s, now) / 6) / 10);
+        const end = e.endAt ? dateTime(e.endAt) : '';
+        return ['Кормление', start, end, num(e.milkMl), num(e.formulaMl), min('left'), min('right'), min('other'), '', '', '', ''];
       }
-      if (e.type === 'medicine') return ['Лекарство', start, '', '', '', '', e.name, num(e.amount), e.unit, ''];
-      return ['Подгузник', start, '', '', '', '', '', '', '', DIAPER[e.kind]];
+      const none = ['', '', '', '', ''];
+      if (e.type === 'medicine') return ['Лекарство', start, '', ...none, e.name, num(e.amount), e.unit, ''];
+      return ['Подгузник', start, '', ...none, '', '', '', DIAPER[e.kind]];
     });
   return '﻿' + [HEADER, ...rows].map((r) => r.map(cell).join(';')).join('\r\n');
 }

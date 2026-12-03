@@ -1,86 +1,153 @@
-// Одно кормление = грудь и бутылочка в одной записи (BN-feeding, дизайн Б2). Таймер груди хранится в базе:
-// накоплено секунд + момент запуска идущего отрезка — переживает перезапуск и виден на втором телефоне.
+// Одно кормление = грудь и бутылочка в одной записи. Молоко и смесь — свои мл, у левой и правой груди своё время
+// (BN-edits). Таймер хранится в базе: накоплено секунд по сторонам + сторона и момент запуска идущего отрезка —
+// переживает перезапуск и виден на втором телефоне. Патчи ниже — по снимку телефона; устаревший снимок отклоняет база.
 import { stopwatch } from './format';
-import type { BottleKind, FeedingEvent } from './types';
+import type { BottleKind, BreastSide, FeedingEvent } from './types';
 
 export type FeedTab = 'breast' | 'bottle';
+/** Сторона для счёта: 'other' — «грудь без стороны» из записей до BN-edits. */
+export type Bank = BreastSide | 'other';
 
-/** Предел правил базы: сутки у груди. */
+/** Предел правил базы: сутки у груди, 2 литра в бутылочке. */
 export const BREAST_MAX_SEC = 86_400;
+export const ML_MAX = 2000;
+
+const FIELD = { left: 'leftSec', right: 'rightSec', other: 'otherSec' } as const;
+const BANKS: Bank[] = ['left', 'right', 'other'];
+
+/** Какая сторона сейчас идёт; старая идущая запись без стороны — 'other'. */
+export function runningSide(f: FeedingEvent): Bank | null {
+  return f.breastSince ? (f.breastSide ?? 'other') : null;
+}
+
+const banked = (f: FeedingEvent, s: Bank) => f[FIELD[s]];
 
 /**
- * Секунды у груди на момент `now`: накопленное + идущий отрезок (не в минус, если часы телефонов расходятся).
- * Отрезок не идёт дальше конца кормления: запись могли закончить по старому снимку, не остановив таймер (ревью M1).
+ * Секунды стороны на момент `now`: накопленное + идущий отрезок (не в минус, если часы телефонов расходятся).
+ * Отрезок не идёт дальше конца кормления: запись могли закончить по старому снимку, не остановив таймер.
  */
-export function breastSecs(f: FeedingEvent, now: Date): number {
+export function sideSecs(f: FeedingEvent, side: Bank, now: Date): number {
   const until = f.endAt && f.endAt.getTime() < now.getTime() ? f.endAt : now;
-  const run = f.breastSince ? Math.max(0, Math.floor((until.getTime() - f.breastSince.getTime()) / 1000)) : 0;
-  return Math.min(BREAST_MAX_SEC, (f.breastSec ?? 0) + run);
+  const run =
+    f.breastSince && runningSide(f) === side
+      ? Math.max(0, Math.floor((until.getTime() - f.breastSince.getTime()) / 1000))
+      : 0;
+  return Math.min(BREAST_MAX_SEC, banked(f, side) + run);
+}
+
+/** Всего у груди — сумма сторон. */
+export function breastSecs(f: FeedingEvent, now: Date): number {
+  return BANKS.reduce((sum, s) => sum + sideSecs(f, s, now), 0);
 }
 
 export const breastRunning = (f: FeedingEvent) => !!f.breastSince;
+export const bottleMl = (f: FeedingEvent) => f.milkMl + f.formulaMl;
 
-/** Стоп / уход с вкладки «Грудь»: идущее время — в накопленное. */
-export function pauseBreast(f: FeedingEvent, now: Date) {
-  return { breastSec: breastSecs(f, now), breastSince: null };
+/** Старая запись целиком в новом формате; её идущий таймер встаёт на паузу в «грудь без стороны». */
+function legacyRewrite(f: FeedingEvent, now: Date) {
+  return {
+    milkMl: f.milkMl,
+    formulaMl: f.formulaMl,
+    leftSec: f.leftSec,
+    rightSec: f.rightSec,
+    otherSec: sideSecs(f, 'other', now),
+    breastSince: null
+  };
+}
+const rewritten = (f: FeedingEvent, now: Date): FeedingEvent => ({ ...f, ...legacyRewrite(f, now), legacy: false });
+
+/** Накопленное, как его видит телефон: база сверит его со своим и отклонит запись по чужому снимку. */
+function banks(f: FeedingEvent, now: Date, stop: Bank | null) {
+  const b: Record<string, number> = {
+    leftSec: stop === 'left' ? sideSecs(f, 'left', now) : f.leftSec,
+    rightSec: stop === 'right' ? sideSecs(f, 'right', now) : f.rightSec
+  };
+  if (f.otherSec || stop === 'other') b.otherSec = stop === 'other' ? sideSecs(f, 'other', now) : f.otherSec;
+  return b;
 }
 
 /**
- * «Засечь время» / «Продолжить»: счёт идёт дальше от накопленного. Накопленное передаётся как есть — база сверит
- * его со своим и отклонит «Засечь» по чужому снимку из офлайн-очереди (3-й круг ревью M2).
+ * Нажатие стороны («Засечь» / «Продолжить» / смена на ходу) или «Стоп» по снимку телефона. null — писать нечего:
+ * уже идёт эта сторона, уже пауза или кормление закончено. `endAt: null` — «кормление идёт»: по уже законченной
+ * записи база такую запись отклонит (снять конец нельзя).
  */
-export function resumeBreast(now: Date, banked: number) {
-  return { breastSec: banked, breastSince: now };
-}
-
-/**
- * Нажатие «Засечь / Продолжить» (run) или «Стоп» / уход с вкладки (!run) по снимку телефона. null — писать нечего:
- * уже идёт, уже пауза или кормление закончено. `endAt: null` — «кормление идёт»: снимок мог устареть, и по уже
- * законченной записи база такую запись отклонит (снять конец нельзя). Прочие устаревшие снимки отсекают правила.
- */
-export function breastIntent(f: FeedingEvent, run: boolean, now: Date) {
+export function breastIntent(f: FeedingEvent, cmd: BreastSide | 'stop', now: Date): Record<string, unknown> | null {
   if (f.endAt) return null;
-  if (run) return f.breastSince ? null : { ...resumeBreast(now, f.breastSec ?? 0), endAt: null };
-  return f.breastSince ? { ...pauseBreast(f, now), endAt: null } : null;
+  if (f.legacy) {
+    const act = breastIntent(rewritten(f, now), cmd, now);
+    if (!act && !f.breastSince) return null;
+    return { ...legacyRewrite(f, now), ...act, endAt: null };
+  }
+  const run = runningSide(f);
+  if (cmd === 'stop') return run ? { ...banks(f, now, run), breastSince: null, endAt: null } : null;
+  if (run === cmd) return null;
+  return { ...banks(f, now, run), breastSide: cmd, breastSince: now, endAt: null };
 }
 
-/** «Закончить»: конец кормления; идущий таймер останавливается этим же моментом. */
-export function finishPatch(f: FeedingEvent, at: Date) {
-  return f.breastSince ? { endAt: at, ...pauseBreast(f, at) } : { endAt: at };
+/** «Закончить»: конец кормления; идущая сторона останавливается этим же моментом. */
+export function finishPatch(f: FeedingEvent, at: Date): Record<string, unknown> {
+  if (f.legacy) return { ...legacyRewrite(f, at), endAt: at };
+  const run = runningSide(f);
+  return run ? { endAt: at, [FIELD[run]]: sideSecs(f, run, at), breastSince: null } : { endAt: at };
 }
 
-export const bottleKindOf = (f: FeedingEvent): BottleKind => f.bottleKind ?? 'milk';
+/** Мл молока или смеси — каждое своё поле. */
+export function mlPatch(f: FeedingEvent, kind: BottleKind, ml: number, now: Date): Record<string, unknown> {
+  const v = Math.max(0, Math.min(ML_MAX, Math.round(ml)));
+  const field = kind === 'milk' ? 'milkMl' : 'formulaMl';
+  return f.legacy ? { ...legacyRewrite(f, now), [field]: v } : { [field]: v };
+}
 
-/** Вкладка по умолчанию — то, чем кормили в прошлый раз: была грудь → грудь, иначе бутылочка. */
+/** Правка минут стороны в законченном кормлении; таймер, если вдруг ещё шёл (второй телефон), останавливается. */
+export function breastEditPatch(f: FeedingEvent, side: Bank, sec: number, now: Date): Record<string, unknown> {
+  const v = Math.max(0, Math.min(BREAST_MAX_SEC, Math.round(sec)));
+  return { ...(f.legacy ? legacyRewrite(f, now) : {}), [FIELD[side]]: v, breastSince: null };
+}
+
+const hadBreast = (f: FeedingEvent) => !!f.breastSince || f.leftSec + f.rightSec + f.otherSec > 0;
+
+/** Вкладка по умолчанию — то, чем кормили в прошлый раз: была грудь → грудь, иначе бутылочка (больше чего — то и выбрано). */
 export function defaultTab(last: FeedingEvent | null): { tab: FeedTab; bottleKind: BottleKind } {
   if (!last) return { tab: 'breast', bottleKind: 'milk' };
-  const breast = (last.breastSec ?? 0) > 0 || !!last.breastSince;
-  return { tab: breast || last.ml === 0 ? 'breast' : 'bottle', bottleKind: bottleKindOf(last) };
+  const bottleKind: BottleKind = last.formulaMl > last.milkMl ? 'formula' : 'milk';
+  return { tab: hadBreast(last) || bottleMl(last) === 0 ? 'breast' : 'bottle', bottleKind };
 }
 
 /** Вкладка при возврате к идущему кормлению: по тому, что в нём уже внесено; ничего — как в прошлый раз. */
 export function openTab(running: FeedingEvent, last: FeedingEvent | null): FeedTab {
-  if (running.breastSince) return 'breast';
-  const breast = (running.breastSec ?? 0) > 0;
-  if (running.ml > 0 && !breast) return 'bottle';
-  if (breast) return 'breast';
+  if (hadBreast(running)) return 'breast';
+  if (bottleMl(running) > 0) return 'bottle';
   return defaultTab(last).tab;
 }
 
-const KIND = { milk: 'молоко', formula: 'смесь' } as const;
-
-/** Пока идёт: «грудь 04:12 · смесь 30 мл»; пусто — ''. */
-export function liveSummary(f: FeedingEvent, now: Date): string {
-  const s = breastSecs(f, now);
-  return [s ? `грудь ${stopwatch(s)}` : '', f.ml ? `${KIND[bottleKindOf(f)]} ${f.ml} мл` : ''].filter(Boolean).join(' · ');
+/** «В прошлый раз последней была …» — только факт, без совета (советы — со ссылкой на источник). */
+export function lastSide(last: FeedingEvent | null): BreastSide | null {
+  if (!last || last.leftSec + last.rightSec === 0) return null;
+  return last.breastSide;
 }
 
-/** Лента и итог: «грудь 12 мин · смесь 30 мл»; ничего — «0 мл». */
+const SIDE = { left: 'левая', right: 'правая', other: 'грудь' } as const;
+const KIND = { milk: 'молоко', formula: 'смесь' } as const;
+
+function parts(f: FeedingEvent, now: Date, time: (s: number) => string): string[] {
+  const breast = (['left', 'right', 'other'] as Bank[])
+    .map((s) => [s, sideSecs(f, s, now)] as const)
+    .filter(([, sec]) => sec > 0)
+    .map(([s, sec]) => `${SIDE[s]} ${time(sec)}`);
+  const bottle = [f.milkMl ? `${KIND.milk} ${f.milkMl} мл` : '', f.formulaMl ? `${KIND.formula} ${f.formulaMl} мл` : ''];
+  return [...breast, ...bottle].filter(Boolean);
+}
+
+/** Пока идёт: «левая 04:12 · правая 01:00 · смесь 30 мл»; пусто — ''. */
+export function liveSummary(f: FeedingEvent, now: Date): string {
+  return parts(f, now, stopwatch).join(' · ');
+}
+
+/** Лента и итог: «левая 7 мин · смесь 30 мл»; ничего — «0 мл». */
 export function feedingText(f: FeedingEvent, now: Date): string {
-  const s = breastSecs(f, now);
-  const breast = s ? (s < 60 ? 'грудь <1 мин' : `грудь ${Math.floor(s / 60)} мин`) : '';
-  const bottle = f.ml ? `${KIND[bottleKindOf(f)]} ${f.ml} мл` : '';
-  return [breast, bottle].filter(Boolean).join(' · ') || '0 мл';
+  const min = (s: number) => (s < 60 ? '<1 мин' : `${Math.floor(s / 60)} мин`);
+  return parts(f, now, min).join(' · ') || '0 мл';
 }
 
 export const bottleKindName = (k: BottleKind) => KIND[k];
+export const sideName = (s: Bank) => SIDE[s];

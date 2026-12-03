@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Итог кормления: правка груди (минуты), бутылочки (мл, молоко/смесь), начала и конца; напоминание на телефоны
-// аккаунта через 2/3 ч или своё время.
+// Итог кормления: правка левой и правой груди (минуты), молока и смеси (мл), начала и конца. Сразу после «Закончить
+// кормление» — ещё напоминание на телефоны аккаунта через 2/3 ч или своё время; при просмотре записанного кормления
+// блока напоминания нет — сдвигают его на главной (BN-edits).
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Icon from '../components/Icon.vue';
@@ -8,7 +9,7 @@ import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
 import { clock, hhmm } from '../domain/format';
 import { reminderTooFar } from '../domain/reminder';
-import { bottleKindOf, breastSecs } from '../domain/feeding';
+import { sideSecs, type Bank } from '../domain/feeding';
 import type { BottleKind, FeedingEvent } from '../domain/types';
 import { uid, lastFeeding, now, session } from '../state/session';
 
@@ -22,41 +23,52 @@ const isNew = route.query.new === '1';
 const f = computed(() => session.events.find((e): e is FeedingEvent => e.type === 'feeding' && e.id === id) ?? null);
 const isLatest = computed(() => lastFeeding.value?.id === id);
 
-const editing = ref<'' | 'ml' | 'breast'>('');
+type Row = Bank | BottleKind;
+const editing = ref<'' | Row>('');
 const typed = ref('');
-const bsec = computed(() => (f.value ? breastSecs(f.value, now.value) : 0));
-const breastMin = computed(() => (bsec.value && bsec.value < 60 ? '<1' : String(Math.floor(bsec.value / 60))));
-// Обе строки всегда, как на холсте: забытую грудь или мл можно внести, ноль строку не прячет (ревью H1).
-const kind = computed<BottleKind>(() => (f.value ? bottleKindOf(f.value) : 'milk'));
+const isMl = (r: Row): r is BottleKind => r === 'milk' || r === 'formula';
+const secs = (r: Bank) => (f.value ? sideSecs(f.value, r, now.value) : 0);
+const mlOf = (r: BottleKind) => (f.value ? (r === 'milk' ? f.value.milkMl : f.value.formulaMl) : 0);
+const minText = (sec: number) => (sec && sec < 60 ? '<1' : String(Math.floor(sec / 60)));
+// Все строки всегда, как на холсте: забытую грудь или мл можно внести, ноль строку не прячет (ревью H1). У старой
+// записи грудь — без стороны (ответ Georgy 03.12), у переписанной старой — и без стороны, и стороны.
+const rows = computed(() => {
+  const e = f.value;
+  if (!e) return [];
+  const list: { id: Row; label: string; value: string; unit: string }[] = [];
+  if (e.legacy || e.otherSec) list.push({ id: 'other', label: 'Грудь', value: minText(secs('other')), unit: 'мин' });
+  if (!e.legacy)
+    for (const [id, label] of [['left', 'Левая грудь'], ['right', 'Правая грудь']] as const)
+      list.push({ id, label, value: minText(secs(id)), unit: 'мин' });
+  list.push({ id: 'milk', label: 'Молоко', value: String(mlOf('milk')), unit: 'мл' });
+  list.push({ id: 'formula', label: 'Смесь', value: String(mlOf('formula')), unit: 'мл' });
+  return list;
+});
 /** Что стояло в поле при открытии: не меняли — не пишем (секунды не теряются, ревью L1). */
 let typedFrom = '';
-function openEdit(what: 'ml' | 'breast') {
-  // «<1 мин» — поле пустое: закрыли без ввода — ничего не пишем, ввели 0 — обнуляем (3-й круг ревью L1).
-  typed.value = what === 'ml' ? String(f.value?.ml ?? '') : bsec.value < 60 ? '' : String(Math.floor(bsec.value / 60));
+function openEdit(r: Row) {
+  // «<1 мин» — поле пустое: закрыли без ввода — ничего не пишем; стёрли или ввели 0 — обнуляем.
+  typed.value = isMl(r) ? String(mlOf(r)) : secs(r) < 60 ? '' : String(Math.floor(secs(r) / 60));
   typedFrom = typed.value;
-  editing.value = what;
+  editing.value = r;
 }
 function closeEdit() {
-  const v = parseInt(typed.value, 10);
-  if (!Number.isNaN(v) && f.value) {
-    if (editing.value === 'ml') repo.updateFeeding(uid(), id, { ml: Math.max(0, Math.min(2000, v)) });
-    // Минуты не меняли — секунды не теряем (12,5 мин не станут 12, ревью L1). Правка останавливает таймер, если он
-    // вдруг ещё шёл (запись со второго телефона).
-    else if (typed.value !== typedFrom)
-      repo.updateFeeding(uid(), id, { breastSec: Math.max(0, Math.min(1440, v)) * 60, breastSince: null });
-  }
+  const r = editing.value;
   editing.value = '';
+  if (!r || !f.value || typed.value === typedFrom) return;
+  const v = parseInt(typed.value, 10);
+  const n = Number.isNaN(v) ? 0 : v;
+  if (isMl(r)) repo.setBottleMl(uid(), f.value, r, n);
+  else repo.setBreastSecs(uid(), f.value, r, Math.min(1440, n) * 60);
 }
-function pickKind(k: BottleKind) {
-  repo.updateFeeding(uid(), id, { bottleKind: k });
-}
+watch(editing, (r) => r && setTimeout(() => document.getElementById('fix-input')?.focus(), 0));
 const start = computed({
   get: () => f.value?.startAt ?? new Date(),
-  set: (d: Date) => repo.updateFeeding(uid(), id, { startAt: d })
+  set: (d: Date) => repo.setFeedingTimes(uid(), id, { startAt: d })
 });
 const end = computed({
   get: () => f.value?.endAt ?? new Date(),
-  set: (d: Date) => repo.updateFeeding(uid(), id, { endAt: d })
+  set: (d: Date) => repo.setFeedingTimes(uid(), id, { endAt: d })
 });
 const duration = computed(() => (f.value?.endAt ? clock(f.value.endAt.getTime() - f.value.startAt.getTime()) : '—'));
 
@@ -70,17 +82,13 @@ const saved = (() => {
 })();
 const choice = ref<Choice>(saved === 'custom' ? '3h' : saved);
 const customAt = ref(new Date(Date.now() + 3 * 3600_000));
-/** Выбор напоминания меняли на этом экране — только тогда «Сохранить» переставляет его (ревью M2). */
-const touched = ref(false);
 function pickChoice(c: Choice) {
   choice.value = c;
-  touched.value = true;
 }
 const custom = computed({
   get: () => customAt.value,
   set: (d: Date) => {
     customAt.value = d;
-    touched.value = true;
   }
 });
 const dueAt = (c: Choice): Date | null => {
@@ -90,24 +98,8 @@ const dueAt = (c: Choice): Date | null => {
   if (c === 'custom') return customAt.value;
   return null;
 };
-// Правка старой записи: показать то напоминание, что стоит сейчас, а не любимый выбор.
-watch(
-  () => [session.reminder, f.value?.endAt] as const,
-  ([r, endAt]) => {
-    if (isNew || touched.value) return;
-    const live = r && !r.sentAt && r.dueAt.getTime() > Date.now() ? r.dueAt : null;
-    if (!live) return void (choice.value = 'none');
-    const after = endAt ? live.getTime() - endAt.getTime() : NaN;
-    if (after === 2 * 3600_000) choice.value = '2h';
-    else if (after === 3 * 3600_000) choice.value = '3h';
-    else {
-      choice.value = 'custom';
-      customAt.value = live;
-    }
-  },
-  { immediate: true }
-);
-const writesReminder = computed(() => isLatest.value && (isNew || touched.value));
+/** Напоминание ставится только сразу после «Закончить кормление» и только от последнего кормления. */
+const writesReminder = computed(() => isNew && isLatest.value);
 const options = computed(() =>
   (['2h', '3h', 'custom', 'none'] as Choice[]).map((c) => ({
     c,
@@ -116,6 +108,7 @@ const options = computed(() =>
   }))
 );
 const cta = computed(() => {
+  if (!isNew) return 'Готово';
   if (!writesReminder.value || choice.value === 'none') return 'Сохранить';
   return `Сохранить · напомню в ${hhmm(dueAt(choice.value)!)}`;
 });
@@ -162,46 +155,29 @@ function remove() {
 
     <template v-else>
       <section class="card">
-        <div class="drank">
-          <span class="label">У груди</span>
-          <form v-if="editing === 'breast'" class="edit" @submit.prevent="closeEdit">
-            <label for="breast-fix" class="sr-only">Сколько минут у груди</label>
-            <input id="breast-fix" v-model="typed" type="number" inputmode="numeric" min="0" max="1440" />
-            <span class="unit">мин</span>
-            <button type="submit" class="okb">OK</button>
-          </form>
-          <button v-else type="button" class="num tabular" aria-label="Изменить, сколько минут у груди" @click="openEdit('breast')">
-            {{ breastMin }} мин
-          </button>
-        </div>
-        <hr />
-        <div class="drank">
-          <div class="col">
-            <span class="label">Выпил из бутылочки</span>
-            <div role="radiogroup" aria-label="Что в бутылочке" class="mini-seg">
-              <button
-                v-for="k in (['milk', 'formula'] as const)"
-                :key="k"
-                type="button"
-                role="radio"
-                :aria-checked="kind === k"
-                :class="{ on: kind === k }"
-                @click="pickKind(k)"
-              >
-                {{ k === 'milk' ? 'Молоко' : 'Смесь' }}
-              </button>
-            </div>
+        <template v-for="r in rows" :key="r.id">
+          <div class="drank">
+            <span class="label">{{ r.label }}</span>
+            <form v-if="editing === r.id" class="edit" @submit.prevent="closeEdit">
+              <label for="fix-input" class="sr-only">{{ r.label }}, {{ r.unit }}</label>
+              <input
+                id="fix-input"
+                v-model="typed"
+                type="number"
+                inputmode="numeric"
+                min="0"
+                :max="r.unit === 'мл' ? 2000 : 1440"
+                @blur="closeEdit"
+              />
+              <span class="unit">{{ r.unit }}</span>
+              <button type="submit" class="okb">OK</button>
+            </form>
+            <button v-else type="button" class="num tabular" :aria-label="`Изменить: ${r.label}`" @click="openEdit(r.id)">
+              {{ r.value }} {{ r.unit }}
+            </button>
           </div>
-          <form v-if="editing === 'ml'" class="edit" @submit.prevent="closeEdit">
-            <label for="ml-fix" class="sr-only">Сколько выпил, мл</label>
-            <input id="ml-fix" v-model="typed" type="number" inputmode="numeric" min="0" max="2000" />
-            <button type="submit" class="okb">OK</button>
-          </form>
-          <button v-else type="button" class="num tabular" aria-label="Изменить, сколько выпил" @click="openEdit('ml')">
-            {{ f.ml }} мл
-          </button>
-        </div>
-        <hr />
+          <hr />
+        </template>
         <div class="times">
           <TimeField v-model="start" label="Начало" stacked />
           <TimeField v-model="end" label="Конец" stacked />
@@ -211,7 +187,7 @@ function remove() {
         </div>
       </section>
 
-      <section v-if="isLatest" class="rem">
+      <section v-if="writesReminder" class="rem">
         <h2 class="sub">Когда напомнить покормить?</h2>
         <button
           v-for="o in options"
