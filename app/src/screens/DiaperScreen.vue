@@ -67,10 +67,10 @@ function remove() {
       </button>
       <TimeField v-model="at" label="Время" :show-now="!id" />
       <div class="spacer"></div>
-      <template v-if="id">
+      <div v-if="id" class="actions">
         <button type="button" class="btn-primary" @click="router.replace('/')">Готово</button>
         <button type="button" class="link-btn del" @click="remove">Удалить запись</button>
-      </template>
+      </div>
       <div v-else class="today">
         <span class="label">Сегодня</span>
         <b>покакал {{ today.poop }} · пописал {{ today.pee }}</b>

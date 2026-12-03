@@ -16,6 +16,18 @@ watch(
   (uid) => uid && void refreshPush(uid)
 );
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) registerSW({ immediate: true });
+// Новая версия сайта приходит сама (autoUpdate: новый service worker перезагружает страницу). Проверка обновления
+// идёт при загрузке и — BN-edits — при каждом возврате в приложение: телефон держит открытую страницу часами и
+// иначе показывал бы старую версию после выкладки. Записи в базе, перезагрузка ничего не теряет.
+if ('serviceWorker' in navigator && import.meta.env.PROD)
+  registerSW({
+    immediate: true,
+    onRegisteredSW(_url, reg) {
+      if (!reg) return;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void reg.update().catch(() => undefined);
+      });
+    }
+  });
 
 createApp(App).use(router).mount('#app');

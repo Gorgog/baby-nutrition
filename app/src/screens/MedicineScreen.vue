@@ -177,10 +177,12 @@ function remove() {
       <TimeField v-model="at" label="Время" :show-now="!id" />
 
       <div class="spacer"></div>
-      <button type="button" class="btn-primary" :disabled="!canSave" @click="save">
-        {{ id ? 'Сохранить' : 'Записать' }}<template v-if="name && amount"> · {{ dose(amount, unit) }}</template>
-      </button>
-      <button v-if="id" type="button" class="link-btn del" @click="remove">Удалить запись</button>
+      <div class="actions">
+        <button type="button" class="btn-primary" :disabled="!canSave" @click="save">
+          {{ id ? 'Сохранить' : 'Записать' }}<template v-if="name && amount"> · {{ dose(amount, unit) }}</template>
+        </button>
+        <button v-if="id" type="button" class="link-btn del" @click="remove">Удалить запись</button>
+      </div>
     </template>
   </main>
 </template>

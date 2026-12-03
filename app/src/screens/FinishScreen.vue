@@ -155,8 +155,9 @@ function remove() {
 
     <template v-else>
       <section class="card">
-        <template v-for="r in rows" :key="r.id">
-          <div class="drank">
+        <!-- Две колонки (BN-edits): левая | правая, молоко | смесь — экран помещается без прокрутки. -->
+        <div class="amounts">
+          <div v-for="r in rows" :key="r.id" class="drank" :class="{ wide: r.id === 'other' }">
             <span class="label">{{ r.label }}</span>
             <form v-if="editing === r.id" class="edit" @submit.prevent="closeEdit">
               <label for="fix-input" class="sr-only">{{ r.label }}, {{ r.unit }}</label>
@@ -169,15 +170,14 @@ function remove() {
                 :max="r.unit === 'мл' ? 2000 : 1440"
                 @blur="closeEdit"
               />
-              <span class="unit">{{ r.unit }}</span>
               <button type="submit" class="okb">OK</button>
             </form>
             <button v-else type="button" class="num tabular" :aria-label="`Изменить: ${r.label}`" @click="openEdit(r.id)">
               {{ r.value }} {{ r.unit }}
             </button>
           </div>
-          <hr />
-        </template>
+        </div>
+        <hr />
         <div class="times">
           <TimeField v-model="start" label="Начало" stacked />
           <TimeField v-model="end" label="Конец" stacked />
@@ -207,8 +207,10 @@ function remove() {
     </template>
 
     <div class="spacer"></div>
-    <button type="button" class="btn-primary" :disabled="tooFar" @click="save">{{ cta }}</button>
-    <button v-if="f" type="button" class="link-btn del" @click="remove">Удалить запись</button>
+    <div class="actions">
+      <button type="button" class="btn-primary" :disabled="tooFar" @click="save">{{ cta }}</button>
+      <button v-if="f" type="button" class="link-btn del" @click="remove">Удалить запись</button>
+    </div>
   </main>
 </template>
 
@@ -234,10 +236,20 @@ function remove() {
   align-items: center;
   justify-content: center;
 }
+.amounts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
 .drank {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.drank.wide {
+  grid-column: 1 / -1;
 }
 .col {
   display: flex;
@@ -274,9 +286,10 @@ function remove() {
   border: 0;
   color: var(--text);
   background: transparent;
-  font-size: 34px;
+  font-size: 28px;
   font-weight: 800;
   padding: 0;
+  text-align: left;
 }
 .edit {
   display: flex;
@@ -284,7 +297,7 @@ function remove() {
   align-items: center;
 }
 .edit input {
-  width: 110px;
+  width: 84px;
   height: 48px;
   border: 2px solid var(--accent);
   font-size: 24px;
@@ -367,5 +380,32 @@ hr {
 .del {
   align-self: center;
   color: var(--danger);
+}
+/* Низкий экран: варианты напоминания — две колонки, чтобы «Сохранить» и выбор были видны вместе (BN-edits). */
+@media (max-height: 760px) {
+  .rem {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .rem > .sub,
+  .rem > .note,
+  .rem > .err,
+  .rem > .tf {
+    grid-column: 1 / -1;
+  }
+  .opt {
+    min-height: 48px;
+    padding: 0 12px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  .ol {
+    font-size: 16px;
+  }
+  .note {
+    font-size: 13px;
+  }
 }
 </style>

@@ -147,6 +147,32 @@ a {
   flex: 1;
 }
 
+/* Нижние действия экрана всегда видны (BN-edits, правка 3): блок прибит к низу окна; на низком экране содержимое над
+   ним прокручивается, а «Закончить», «Записать», «Сохранить» не уходят под край. Фон — фон экрана. */
+.actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0 -16px calc(-20px - env(safe-area-inset-bottom));
+  padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Низкий экран (Android с панелью Chrome, iPhone SE): плотнее отступы, чтобы экран помещался без прокрутки. */
+@media (max-height: 760px) {
+  .screen {
+    gap: 10px;
+    padding-top: calc(10px + env(safe-area-inset-top));
+  }
+  .card {
+    padding: 12px 14px;
+    gap: 6px;
+  }
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }

@@ -226,10 +226,12 @@ const SIDES: { id: BreastSide; label: string }[] = [
     <div class="spacer"></div>
     <p class="hint">Сразу выбрано то, чем кормили в прошлый раз</p>
     <p class="hint">Поел снова через 15 минут — начните новое кормление</p>
-    <button type="button" class="btn-primary" :disabled="!feeding" @click="finish">
-      <Icon name="check" :size="24" />Закончить кормление
-    </button>
-    <button type="button" class="link-btn cancel" @click="cancel">Отменить — запись не нужна</button>
+    <div class="actions">
+      <button type="button" class="btn-primary" :disabled="!feeding" @click="finish">
+        <Icon name="check" :size="24" />Закончить кормление
+      </button>
+      <button type="button" class="link-btn cancel" @click="cancel">Отменить — запись не нужна</button>
+    </div>
     <p v-if="feeding" class="sr-only">Начато в {{ hhmm(feeding.startAt) }}</p>
   </main>
 </template>
@@ -285,7 +287,7 @@ const SIDES: { id: BreastSide; label: string }[] = [
   flex: 1;
   max-width: 180px;
   height: 44px;
-  padding: 0 14px 0 12px;
+  padding: 0 12px 0 10px;
   border-radius: 22px;
   border: 1px solid var(--border);
   background: var(--card);
@@ -294,7 +296,7 @@ const SIDES: { id: BreastSide; label: string }[] = [
   font-weight: 800;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .pills button.on {
   border: 2px solid var(--accent);
@@ -325,6 +327,7 @@ const SIDES: { id: BreastSide; label: string }[] = [
 .pill-val {
   margin-left: auto;
   font-weight: 700;
+  white-space: nowrap;
 }
 .prev {
   margin: 0;
@@ -430,5 +433,36 @@ const SIDES: { id: BreastSide; label: string }[] = [
 .cancel {
   align-self: center;
   color: var(--muted);
+}
+/* Низкий экран: цифры и кнопки ± меньше — экран кормления помещается целиком (BN-edits, правка 3). */
+@media (max-height: 760px) {
+  .num {
+    font-size: 52px;
+  }
+  .clock {
+    font-size: 24px;
+  }
+  .seg button,
+  .pills button {
+    height: 40px;
+  }
+  .plus {
+    height: 48px;
+  }
+  .minus {
+    height: 42px;
+  }
+  .big-num {
+    gap: 2px;
+  }
+  .hint {
+    font-size: 12px;
+  }
+}
+/* Совсем низкий экран (360×640 с панелью браузера): подсказки внизу — второстепенные, прячем их. */
+@media (max-height: 700px) {
+  .hint {
+    display: none;
+  }
 }
 </style>
