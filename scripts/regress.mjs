@@ -585,6 +585,31 @@ await check('F9 старая запись: строка «Грудь», прав
   await p.context().close();
 });
 
+await check('F10 старая идущая запись: мл набраны без «OK», сразу «Закончить» — мл в базе (ревью BN-edits M2)', async () => {
+  const ref = await ownEvent({
+    type: 'feeding',
+    endAt: null,
+    ml: 0,
+    bottleKind: 'milk',
+    breastSec: 120,
+    breastSince: Timestamp.fromMillis(Date.now() - 30_000)
+  });
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.getByRole('link', { name: /Вернуться к кормлению/ }).click();
+  await p.getByRole('radio', { name: 'Бутылочка' }).click();
+  await p.getByRole('radio', { name: /Молоко/ }).click();
+  await p.getByRole('button', { name: 'Ввести, сколько выпил' }).click();
+  await p.getByLabel('Сколько выпил, мл').fill('50');
+  await p.getByRole('button', { name: /Закончить кормление/ }).click();
+  await p.getByText('Кормление записано').waitFor();
+  const d = await waitDoc(p, ref, (x) => x.get('endAt') !== null && x.get('milkMl') === 50);
+  expect(d.get('milkMl') === 50, `молока в базе ${d.get('milkMl')}, ждали 50`);
+  expect(d.get('otherSec') >= 150, `грудь без стороны ${d.get('otherSec')} с, ждали ≥ 150`);
+  expect(d.get('endAt') !== null, 'нет конца');
+  await p.context().close();
+});
+
 // ── BN-edits: ввод чисел, удаление и правка записей ──────────────────
 await check('N1 «Лекарство»: стёртое число не возвращается, новое набирается', async () => {
   const p = await page();

@@ -266,15 +266,20 @@ describe('новый формат кормления (BN-edits)', () => {
       })
     );
     // Идущая старая запись: переписывание ставит её таймер на паузу в otherSec, потом — любая сторона.
-    await seed('oldRun', { type: 'feeding', startAt: ago(3600), endAt: null, ml: 0, bottleKind: 'milk', breastSec: 300, breastSince: ago(600), updatedAt: now });
+    const since = ago(600);
+    const later = Timestamp.fromMillis(since.toMillis() + 600_000); // «сейчас» телефона: отрезок 600 с
+    await seed('oldRun', { type: 'feeding', startAt: ago(3600), endAt: null, ml: 0, bottleKind: 'milk', breastSec: 300, breastSince: since, updatedAt: now });
     const rewrite = { milkMl: 0, formulaMl: 0, leftSec: 0, rightSec: 0, ml: deleteField(), bottleKind: deleteField(), breastSec: deleteField(), updatedAt: now };
     await assertFails(updateDoc(at('oldRun'), { ...rewrite, otherSec: 100, breastSince: null })); // меньше накопленного
-    await assertSucceeds(updateDoc(at('oldRun'), { ...rewrite, otherSec: 900, breastSide: 'left', breastSince: now }));
+    await assertFails(updateDoc(at('oldRun'), { ...rewrite, otherSec: 300, breastSide: 'left', breastSince: later })); // отрезок потерян
+    await assertSucceeds(updateDoc(at('oldRun'), { ...rewrite, otherSec: 900, breastSide: 'left', breastSince: later }));
   });
 
   it('две стороны: стоп, старт, смена на ходу; устаревший снимок второго телефона — нет', async () => {
     const base = { ...fresh(), startAt: ago(3600), leftSec: 100, rightSec: 50 };
-    await seed('run', { ...base, breastSide: 'left', breastSince: ago(600) });
+    const since = ago(600);
+    const later = Timestamp.fromMillis(since.toMillis() + 600_000); // «сейчас» телефона: левая шла 600 с
+    await seed('run', { ...base, breastSide: 'left', breastSince: since });
     await seed('paused', { ...base, breastSide: 'left', breastSince: null });
     await seed('done', { ...base, endAt: ago(60), breastSide: 'left', breastSince: null });
 
@@ -283,14 +288,18 @@ describe('новый формат кормления (BN-edits)', () => {
     await assertFails(updateDoc(at('run'), { leftSec: 700, rightSec: 999, breastSince: null, updatedAt: now }));
     await assertFails(updateDoc(at('run'), { leftSec: 700, breastSide: 'right', breastSince: null, updatedAt: now }));
     await assertSucceeds(updateDoc(at('run'), { leftSec: 700, breastSince: null, endAt: null, updatedAt: now }));
-    await seed('run', { ...base, breastSide: 'left', breastSince: ago(600) });
+    await seed('run', { ...base, breastSide: 'left', breastSince: since });
 
-    // Смена на правую одной записью: левая в накопленное, правая стартует с того же.
-    await assertFails(updateDoc(at('run'), { leftSec: 700, rightSec: 0, breastSide: 'right', breastSince: now, updatedAt: now }));
-    await assertSucceeds(updateDoc(at('run'), { leftSec: 700, breastSide: 'right', breastSince: now, endAt: null, updatedAt: now }));
+    // Смена на правую одной записью: левая в накопленное ровно на отрезок, правая стартует с того же.
+    await assertFails(updateDoc(at('run'), { leftSec: 700, rightSec: 0, breastSide: 'right', breastSince: later, updatedAt: now }));
+    // Второй телефон по снимку «пауза» стартует правую: отрезок левой потерялся бы — нет (ревью BN-edits M1).
+    await assertFails(updateDoc(at('run'), { leftSec: 100, rightSec: 50, breastSide: 'right', breastSince: later, endAt: null, updatedAt: now }));
+    // Насчитать левой больше отрезка — тоже нет.
+    await assertFails(updateDoc(at('run'), { leftSec: 1700, breastSide: 'right', breastSince: later, endAt: null, updatedAt: now }));
+    await assertSucceeds(updateDoc(at('run'), { leftSec: 700, breastSide: 'right', breastSince: later, endAt: null, updatedAt: now }));
 
     // Сервер уже на паузе, телефон по старому снимку «меняет сторону» с насчитанной левой — нет.
-    await assertFails(updateDoc(at('paused'), { leftSec: 700, breastSide: 'right', breastSince: now, endAt: null, updatedAt: now }));
+    await assertFails(updateDoc(at('paused'), { leftSec: 700, breastSide: 'right', breastSince: later, endAt: null, updatedAt: now }));
     // Старт с паузы: накопленное как на сервере — да; по чужому накопленному — нет.
     await assertFails(updateDoc(at('paused'), { rightSec: 0, breastSide: 'right', breastSince: now, endAt: null, updatedAt: now }));
     await assertSucceeds(updateDoc(at('paused'), { breastSide: 'right', breastSince: now, endAt: null, updatedAt: now }));

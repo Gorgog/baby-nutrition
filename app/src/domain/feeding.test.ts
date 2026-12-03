@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyPatch,
   breastEditPatch,
   breastIntent,
   breastSecs,
@@ -133,19 +134,38 @@ describe('finishPatch, mlPatch, breastEditPatch', () => {
     expect(mlPatch(f({ milkMl: 20 }), 'formula', 15, t(10))).toEqual({ formulaMl: 15 });
     expect(mlPatch(f(), 'milk', 2500, t(10))).toEqual({ milkMl: 2000 });
   });
-  it('старая запись: правка мл переписывает её целиком', () => {
+  it('старая запись: правка мл переписывает её целиком; таймер на паузе — breastSince не шлём (ревью M1б)', () => {
     expect(mlPatch(f({ legacy: true, milkMl: 40 }), 'formula', 15, t(10))).toEqual({
       milkMl: 40,
       formulaMl: 15,
       leftSec: 0,
       rightSec: 0,
-      otherSec: 0,
+      otherSec: 0
+    });
+  });
+  it('старая идущая запись: правка мл ставит её таймер на паузу в otherSec', () => {
+    expect(mlPatch(f({ legacy: true, otherSec: 60, breastSince: t(10, 5) }), 'milk', 20, t(10, 6))).toEqual({
+      milkMl: 20,
+      formulaMl: 0,
+      leftSec: 0,
+      rightSec: 0,
+      otherSec: 120,
       breastSince: null
     });
   });
+  it('правка стороны в записи, законченной с идущим таймером: отрезок сначала в накопленное (ревью L3)', () => {
+    const e = f({ leftSec: 60, breastSide: 'left', breastSince: t(10, 0), endAt: t(10, 5) });
+    expect(breastEditPatch(e, 'right', 300, t(12))).toEqual({ leftSec: 360, rightSec: 300, breastSince: null });
+  });
+  it('applyPatch — снимок после своей записи: вторая запись по нему не затирает первую (ревью M2)', () => {
+    const old = f({ legacy: true, otherSec: 60, breastSince: t(10, 5) });
+    const after = applyPatch(old, mlPatch(old, 'milk', 50, t(10, 6)));
+    expect(after).toMatchObject({ legacy: false, milkMl: 50, otherSec: 120, breastSince: null });
+    expect(finishPatch(after, t(10, 7))).toEqual({ endAt: t(10, 7) });
+  });
   it('правка минут стороны в законченном кормлении', () => {
-    expect(breastEditPatch(f({ endAt: t(11), leftSec: 60 }), 'right', 300, t(12))).toEqual({ rightSec: 300, breastSince: null });
-    expect(breastEditPatch(f({ endAt: t(11) }), 'left', 90_000, t(12))).toEqual({ leftSec: 86400, breastSince: null });
+    expect(breastEditPatch(f({ endAt: t(11), leftSec: 60 }), 'right', 300, t(12))).toEqual({ rightSec: 300 });
+    expect(breastEditPatch(f({ endAt: t(11) }), 'left', 90_000, t(12))).toEqual({ leftSec: 86400 });
   });
 });
 
@@ -168,6 +188,8 @@ describe('вкладки и подсказка о прошлой стороне'
     expect(lastSide(f({ endAt: t(9), leftSec: 300, rightSec: 200, breastSide: 'right' }))).toBe('right');
     expect(lastSide(f({ endAt: t(9), formulaMl: 60 }))).toBeNull();
     expect(lastSide(f({ endAt: t(9), legacy: true, otherSec: 300 }))).toBeNull();
+    // Засекли левую по ошибке, в итоге поправили: левая 0, правая 5 мин — последней была правая (ревью L1).
+    expect(lastSide(f({ endAt: t(9), leftSec: 0, rightSec: 300, breastSide: 'left' }))).toBe('right');
   });
 });
 
