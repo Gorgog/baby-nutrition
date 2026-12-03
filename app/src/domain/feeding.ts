@@ -41,18 +41,33 @@ export function breastSecs(f: FeedingEvent, now: Date): number {
 export const breastRunning = (f: FeedingEvent) => !!f.breastSince;
 export const bottleMl = (f: FeedingEvent) => f.milkMl + f.formulaMl;
 
-/** Старая запись целиком в новом формате; её идущий таймер встаёт на паузу в «грудь без стороны». */
-function legacyRewrite(f: FeedingEvent, now: Date) {
+/**
+ * Старая запись целиком в новом формате; её идущий таймер встаёт на паузу в «грудь без стороны». На паузе
+ * breastSince не шлём: запись по устаревшему снимку тогда не остановит таймер, запущенный вторым телефоном
+ * (ревью BN-edits M1б).
+ */
+function legacyRewrite(f: FeedingEvent, now: Date): Record<string, unknown> {
   return {
     milkMl: f.milkMl,
     formulaMl: f.formulaMl,
     leftSec: f.leftSec,
     rightSec: f.rightSec,
     otherSec: sideSecs(f, 'other', now),
-    breastSince: null
+    ...(f.breastSince ? { breastSince: null } : {})
   };
 }
-const rewritten = (f: FeedingEvent, now: Date): FeedingEvent => ({ ...f, ...legacyRewrite(f, now), legacy: false });
+
+/**
+ * Снимок записи после своей записи — для следующей записи того же нажатия: две записи подряд по одному снимку
+ * старой записи переписывали бы её целиком и затирали друг друга (ревью BN-edits M2).
+ */
+export function applyPatch(f: FeedingEvent, patch: Record<string, unknown> | null): FeedingEvent {
+  if (!patch) return f;
+  const next = { ...f, ...patch } as FeedingEvent;
+  if ('milkMl' in patch) next.legacy = false;
+  return next;
+}
+const rewritten = (f: FeedingEvent, now: Date): FeedingEvent => applyPatch(f, legacyRewrite(f, now));
 
 /** Накопленное, как его видит телефон: база сверит его со своим и отклонит запись по чужому снимку. */
 function banks(f: FeedingEvent, now: Date, stop: Bank | null) {
@@ -96,10 +111,15 @@ export function mlPatch(f: FeedingEvent, kind: BottleKind, ml: number, now: Date
   return f.legacy ? { ...legacyRewrite(f, now), [field]: v } : { [field]: v };
 }
 
-/** Правка минут стороны в законченном кормлении; таймер, если вдруг ещё шёл (второй телефон), останавливается. */
+/**
+ * Правка минут стороны в законченном кормлении. Таймер, если ещё шёл (конец по устаревшему снимку), сначала
+ * кладёт свой отрезок в накопленное своей стороны — правка другой стороны его не срезает (ревью BN-edits L3).
+ */
 export function breastEditPatch(f: FeedingEvent, side: Bank, sec: number, now: Date): Record<string, unknown> {
   const v = Math.max(0, Math.min(BREAST_MAX_SEC, Math.round(sec)));
-  return { ...(f.legacy ? legacyRewrite(f, now) : {}), [FIELD[side]]: v, breastSince: null };
+  if (f.legacy) return { ...legacyRewrite(f, now), [FIELD[side]]: v };
+  const run = runningSide(f);
+  return run ? { [FIELD[run]]: sideSecs(f, run, now), [FIELD[side]]: v, breastSince: null } : { [FIELD[side]]: v };
 }
 
 const hadBreast = (f: FeedingEvent) => !!f.breastSince || f.leftSec + f.rightSec + f.otherSec > 0;
@@ -121,7 +141,11 @@ export function openTab(running: FeedingEvent, last: FeedingEvent | null): FeedT
 /** «В прошлый раз последней была …» — только факт, без совета (советы — со ссылкой на источник). */
 export function lastSide(last: FeedingEvent | null): BreastSide | null {
   if (!last || last.leftSec + last.rightSec === 0) return null;
-  return last.breastSide;
+  // Сторону поправили до нуля (засекли по ошибке) — последней была другая (ревью BN-edits L1).
+  if (last.breastSide && last[FIELD[last.breastSide]] > 0) return last.breastSide;
+  if (last.leftSec > 0 && last.rightSec === 0) return 'left';
+  if (last.rightSec > 0 && last.leftSec === 0) return 'right';
+  return null;
 }
 
 const SIDE = { left: 'левая', right: 'правая', other: 'грудь' } as const;

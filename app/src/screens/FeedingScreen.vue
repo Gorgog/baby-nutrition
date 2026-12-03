@@ -8,10 +8,20 @@ import BackHeader from '../components/BackHeader.vue';
 import Icon from '../components/Icon.vue';
 import TimeField from '../components/TimeField.vue';
 import * as repo from '../data/repo';
-import { defaultTab, lastSide, liveSummary, openTab, runningSide, sideName, sideSecs, type FeedTab } from '../domain/feeding';
+import {
+  applyPatch,
+  defaultTab,
+  lastSide,
+  liveSummary,
+  openTab,
+  runningSide,
+  sideName,
+  sideSecs,
+  type FeedTab
+} from '../domain/feeding';
 import { hhmm, stopwatch } from '../domain/format';
 import { duplicateRunning } from '../domain/totals';
-import type { BottleKind, BreastSide } from '../domain/types';
+import type { BottleKind, BreastSide, FeedingEvent } from '../domain/types';
 import { uid, now, lastFeeding, runningFeeding, session } from '../state/session';
 
 const router = useRouter();
@@ -66,8 +76,9 @@ function breast(cmd: BreastSide | 'stop') {
 }
 function pickTab(t: FeedTab) {
   // Набранное, но не подтверждённое число мл не пропадает (ревью M2); уход с груди — пауза, время остаётся в записи.
-  if (editing.value) closeEdit();
-  if (t !== 'breast' && runSide.value) breast('stop');
+  // Пауза идёт по снимку после записи мл — две записи одного нажатия не затирают друг друга (ревью BN-edits M2).
+  const f = editing.value ? closeEdit() : feeding.value;
+  if (t !== 'breast' && f && runningSide(f)) repo.setBreast(uid(), f, 'stop');
   tab.value = t;
 }
 /** Другая грудь: идёт таймер — он переходит на неё одной записью; на паузе — только выбор. */
@@ -87,11 +98,13 @@ function openEdit() {
   typed.value = String(ml.value || '');
   editing.value = true;
 }
-/** Пустое поле при подтверждении — 0 мл (стёр число — значит не пил). */
-function closeEdit() {
-  const v = parseInt(typed.value, 10);
-  setMl(Number.isNaN(v) ? 0 : v);
+/** Пустое поле при подтверждении — 0 мл (стёр число — значит не пил). Возвращает снимок записи после записи мл. */
+function closeEdit(): FeedingEvent | null {
   editing.value = false;
+  const f = feeding.value;
+  if (!f) return null;
+  const v = parseInt(typed.value, 10);
+  return applyPatch(f, repo.setBottleMl(uid(), f, kind.value, Number.isNaN(v) ? 0 : v));
 }
 const start = computed({
   get: () => feeding.value?.startAt ?? new Date(),
@@ -99,9 +112,8 @@ const start = computed({
 });
 
 function finish() {
-  const f = feeding.value;
+  const f = editing.value ? closeEdit() : feeding.value;
   if (!f) return;
-  if (editing.value) closeEdit();
   // Идущий таймер груди останавливается вместе с кормлением.
   repo.finishFeeding(uid(), f, new Date());
   // Два телефона нажали «Начать» почти одновременно — пустой двойник второго телефона убрать (ревью M1).
@@ -118,6 +130,11 @@ function cancel() {
   router.replace('/');
 }
 watch(editing, (on) => on && setTimeout(() => document.getElementById('ml-input')?.focus(), 0));
+// Таймер запустили или перевели на другую грудь со второго телефона — выбранная грудь следует за ним, иначе
+// «Засечь» здесь молча перевёл бы таймер обратно (ревью BN-edits L2).
+watch(runSide, (s) => {
+  if (s === 'left' || s === 'right') side.value = s;
+});
 
 const TABS: { id: FeedTab; label: string }[] = [
   { id: 'breast', label: 'Грудь' },

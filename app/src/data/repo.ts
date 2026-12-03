@@ -206,10 +206,11 @@ const LEGACY_DROP = { ml: deleteField(), bottleKind: deleteField(), breastSec: d
 
 /** Патч из domain/feeding → в базу: даты — Timestamp; старая запись переписывается целиком. */
 function writeFeeding(uid: string, f: FeedingEvent, patch: Record<string, unknown> | null) {
-  if (!patch) return;
+  if (!patch) return patch;
   const data: Record<string, unknown> = { ...(f.legacy && 'milkMl' in patch ? LEGACY_DROP : {}), ...stamp() };
   for (const [k, v] of Object.entries(patch)) data[k] = v instanceof Date ? ts(v) : v;
   fire(updateDoc(doc(db, 'users', uid, 'events', f.id), data));
+  return patch;
 }
 
 /** Начало и конец — правятся в любом формате записи, без переписывания. */
@@ -226,11 +227,12 @@ export function setFeedingTimes(uid: string, id: string, t: { startAt?: Date; en
  * состояние с сервера (ревью BN-feeding, 2-й круг).
  */
 export function setBreast(uid: string, local: FeedingEvent, cmd: BreastSide | 'stop') {
-  writeFeeding(uid, local, breastIntent(local, cmd, new Date()));
+  return writeFeeding(uid, local, breastIntent(local, cmd, new Date()));
 }
 
+/** Возвращает записанный патч: следующая запись того же нажатия идёт по снимку после него (`applyPatch`). */
 export function setBottleMl(uid: string, local: FeedingEvent, kind: BottleKind, ml: number) {
-  writeFeeding(uid, local, mlPatch(local, kind, ml, new Date()));
+  return writeFeeding(uid, local, mlPatch(local, kind, ml, new Date()));
 }
 
 /** Правка минут стороны в законченном кормлении. */

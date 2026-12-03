@@ -91,6 +91,18 @@ service cloud.firestore {
       return bankOk(o, n, 'left', moving) && bankOk(o, n, 'right', moving) && bankOk(o, n, 'other', moving);
     }
 
+    // Смена стороны на ходу: накопленное уходящей стороны растёт ровно на отрезок между моментами запуска (оба лежат в
+    // документах, телефон считает так же, не дальше суток). Старт другой стороны по снимку «пауза» несёт прирост 0 —
+    // запись второго телефона по устаревшему снимку не съест идущий отрезок (ревью BN-edits M1).
+    function runSecs(oSince, nSince) {
+      return nSince < oSince ? 0 : (nSince - oSince).seconds();
+    }
+
+    function switchOk(o, n, oSide, oSince, nSince) {
+      let want = sec(o, oSide) + runSecs(oSince, nSince);
+      return sec(n, oSide) == (want > 86400 ? 86400 : want) && banksOk(o, n, oSide);
+    }
+
     function breastUpdateOk() {
       let o = resource.data;
       let n = request.resource.data;
@@ -105,7 +117,7 @@ service cloud.firestore {
           (nSince == oSince && nSide == oSide && banksOk(o, n, 'none'))
           || (oSince == null && nSince != null && banksOk(o, n, 'none'))
           || (oSince != null && nSince == null && nSide == oSide && banksOk(o, n, oSide))
-          || (oSince != null && nSince != null && nSide != oSide && nSide != 'other' && banksOk(o, n, oSide))));
+          || (oSince != null && nSince != null && nSide != oSide && nSide != 'other' && switchOk(o, n, oSide, oSince, nSince))));
     }
 
     match /users/{uid} {
