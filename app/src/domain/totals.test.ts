@@ -9,7 +9,13 @@ const feed = (id: string, start: Date, end: Date | null, ml: number): DiaryEvent
   type: 'feeding',
   startAt: start,
   endAt: end,
-  ml
+  milkMl: ml,
+  formulaMl: 0,
+  leftSec: 0,
+  rightSec: 0,
+  otherSec: 0,
+  breastSide: null,
+  breastSince: null
 });
 
 const events: DiaryEvent[] = [
@@ -32,13 +38,13 @@ describe('dayTotals', () => {
     expect(dayTotals(events, d(25, 12), d(30, 15))).toEqual({ feedings: 0, ml: 0, breastSec: 0, poop: 0, pee: 0, medicines: 0 });
   });
 
-  it('время у груди: накопленное плюс идущий таймер; мл — только бутылочка (BN-feeding)', () => {
+  it('время у груди — сумма сторон с идущим таймером; мл — молоко плюс смесь (BN-edits)', () => {
     const list: DiaryEvent[] = [
-      { ...(feed('g1', d(30, 7), d(30, 7, 30), 0) as FeedingEvent), breastSec: 900 },
-      { ...(feed('g2', d(30, 9), d(30, 9, 30), 30) as FeedingEvent), breastSec: 300, bottleKind: 'formula' },
-      { ...(feed('g3', d(30, 14), null, 0) as FeedingEvent), breastSec: 60, breastSince: d(30, 14, 5) }
+      { ...(feed('g1', d(30, 7), d(30, 7, 30), 0) as FeedingEvent), leftSec: 600, rightSec: 300 },
+      { ...(feed('g2', d(30, 9), d(30, 9, 30), 20) as FeedingEvent), formulaMl: 15, otherSec: 300 },
+      { ...(feed('g3', d(30, 14), null, 0) as FeedingEvent), rightSec: 60, breastSide: 'right', breastSince: d(30, 14, 5) }
     ];
-    expect(dayTotals(list, d(30, 15), d(30, 14, 7))).toMatchObject({ feedings: 3, ml: 30, breastSec: 900 + 300 + 60 + 120 });
+    expect(dayTotals(list, d(30, 15), d(30, 14, 7))).toMatchObject({ feedings: 3, ml: 35, breastSec: 900 + 300 + 60 + 120 });
   });
 });
 
@@ -77,10 +83,12 @@ describe('duplicateRunning', () => {
     expect(duplicateRunning(list, kept).map((e) => e.id)).toEqual(['b', 'c']);
   });
 
-  it('идущее с засечённой грудью — не двойник, даже без мл (BN-feeding)', () => {
+  it('идущее с засечённой грудью или смесью — не двойник (BN-edits)', () => {
     const kept = run('a', 14, 0, 40);
-    const breast = { ...run('br', 14, 1), breastSec: 0, breastSince: d(30, 14, 2) };
-    const banked = { ...run('bk', 14, 2), breastSec: 45, breastSince: null };
-    expect(duplicateRunning([kept, breast, banked], kept)).toEqual([]);
+    const breast = { ...run('br', 14, 1), breastSide: 'left' as const, breastSince: d(30, 14, 2) };
+    const banked = { ...run('bk', 14, 2), rightSec: 45 };
+    const formula = { ...run('fm', 14, 3), formulaMl: 10 };
+    const other = { ...run('ot', 14, 4), otherSec: 30 };
+    expect(duplicateRunning([kept, breast, banked, formula, other], kept)).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
 const now = Timestamp.fromDate(new Date(2026, 10, 30, 12, 0));
@@ -204,7 +204,127 @@ describe('записи', () => {
   });
 });
 
+// BN-edits: молоко и смесь — отдельные числа, у левой и правой груди своё время. Старые записи (поле ml) — старый
+// формат как был; запись либо целиком старая, либо целиком новая: старый сайт из кэша телефона новую не испортит.
+describe('новый формат кормления (BN-edits)', () => {
+  const ago = (sec: number) => Timestamp.fromMillis(Date.now() - sec * 1000);
+  const at = (id: string) => doc(as('mom'), 'users', 'mom', 'events', id);
+  const fresh = () => ({
+    type: 'feeding',
+    startAt: now,
+    endAt: null,
+    milkMl: 0,
+    formulaMl: 0,
+    leftSec: 0,
+    rightSec: 0,
+    breastSince: null,
+    updatedAt: now
+  });
+  const seed = (id: string, data: Record<string, unknown>) =>
+    env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'users', 'mom', 'events', id), data));
+
+  it('годная запись: молоко, смесь, левая, правая; «грудь без стороны» — у переписанных старых', async () => {
+    await assertSucceeds(setDoc(at('n1'), fresh()));
+    await assertSucceeds(setDoc(at('n2'), { ...fresh(), milkMl: 20, formulaMl: 15, leftSec: 420, rightSec: 300 }));
+    await assertSucceeds(setDoc(at('n3'), { ...fresh(), breastSide: 'left', breastSince: now }));
+    await assertSucceeds(setDoc(at('n4'), { ...fresh(), otherSec: 600, endAt: now }));
+  });
+
+  it('кривое и смесь форматов — нет', async () => {
+    await assertFails(setDoc(at('x1'), { ...fresh(), ml: 0 }));
+    await assertFails(setDoc(at('x2'), { ...fresh(), bottleKind: 'milk' }));
+    await assertFails(setDoc(at('x3'), { ...fresh(), breastSec: 0 }));
+    const { milkMl: _m, ...noMilk } = fresh();
+    await assertFails(setDoc(at('x4'), noMilk));
+    await assertFails(setDoc(at('x5'), { ...fresh(), breastSide: 'middle' }));
+    await assertFails(setDoc(at('x6'), { ...fresh(), breastSince: now })); // таймер идёт — сторона обязательна
+    await assertFails(setDoc(at('x7'), { ...fresh(), leftSec: 86401 }));
+    await assertFails(setDoc(at('x8'), { ...fresh(), formulaMl: 2001 }));
+    await assertFails(setDoc(at('x9'), { ...fresh(), otherSec: -1 }));
+  });
+
+  it('старый сайт из кэша не пишет старые поля в новую запись', async () => {
+    await seed('new', { ...fresh(), startAt: ago(600) });
+    await assertFails(updateDoc(at('new'), { ml: 30, bottleKind: 'formula', updatedAt: now }));
+    await assertFails(updateDoc(at('new'), { breastSec: 0, breastSince: now, endAt: null, updatedAt: now }));
+  });
+
+  it('старая запись переписывается в новый формат одной записью; «грудь» уходит в otherSec', async () => {
+    await seed('old', { type: 'feeding', startAt: ago(3600), endAt: ago(60), ml: 30, bottleKind: 'formula', breastSec: 300, updatedAt: now });
+    await assertSucceeds(
+      updateDoc(at('old'), {
+        milkMl: 0,
+        formulaMl: 45,
+        leftSec: 0,
+        rightSec: 0,
+        otherSec: 300,
+        breastSince: null,
+        ml: deleteField(),
+        bottleKind: deleteField(),
+        breastSec: deleteField(),
+        updatedAt: now
+      })
+    );
+    // Идущая старая запись: переписывание ставит её таймер на паузу в otherSec, потом — любая сторона.
+    await seed('oldRun', { type: 'feeding', startAt: ago(3600), endAt: null, ml: 0, bottleKind: 'milk', breastSec: 300, breastSince: ago(600), updatedAt: now });
+    const rewrite = { milkMl: 0, formulaMl: 0, leftSec: 0, rightSec: 0, ml: deleteField(), bottleKind: deleteField(), breastSec: deleteField(), updatedAt: now };
+    await assertFails(updateDoc(at('oldRun'), { ...rewrite, otherSec: 100, breastSince: null })); // меньше накопленного
+    await assertSucceeds(updateDoc(at('oldRun'), { ...rewrite, otherSec: 900, breastSide: 'left', breastSince: now }));
+  });
+
+  it('две стороны: стоп, старт, смена на ходу; устаревший снимок второго телефона — нет', async () => {
+    const base = { ...fresh(), startAt: ago(3600), leftSec: 100, rightSec: 50 };
+    await seed('run', { ...base, breastSide: 'left', breastSince: ago(600) });
+    await seed('paused', { ...base, breastSide: 'left', breastSince: null });
+    await seed('done', { ...base, endAt: ago(60), breastSide: 'left', breastSince: null });
+
+    // «Стоп» левой: накопленное левой растёт, правая не меняется.
+    await assertFails(updateDoc(at('run'), { leftSec: 50, breastSince: null, updatedAt: now }));
+    await assertFails(updateDoc(at('run'), { leftSec: 700, rightSec: 999, breastSince: null, updatedAt: now }));
+    await assertFails(updateDoc(at('run'), { leftSec: 700, breastSide: 'right', breastSince: null, updatedAt: now }));
+    await assertSucceeds(updateDoc(at('run'), { leftSec: 700, breastSince: null, endAt: null, updatedAt: now }));
+    await seed('run', { ...base, breastSide: 'left', breastSince: ago(600) });
+
+    // Смена на правую одной записью: левая в накопленное, правая стартует с того же.
+    await assertFails(updateDoc(at('run'), { leftSec: 700, rightSec: 0, breastSide: 'right', breastSince: now, updatedAt: now }));
+    await assertSucceeds(updateDoc(at('run'), { leftSec: 700, breastSide: 'right', breastSince: now, endAt: null, updatedAt: now }));
+
+    // Сервер уже на паузе, телефон по старому снимку «меняет сторону» с насчитанной левой — нет.
+    await assertFails(updateDoc(at('paused'), { leftSec: 700, breastSide: 'right', breastSince: now, endAt: null, updatedAt: now }));
+    // Старт с паузы: накопленное как на сервере — да; по чужому накопленному — нет.
+    await assertFails(updateDoc(at('paused'), { rightSec: 0, breastSide: 'right', breastSince: now, endAt: null, updatedAt: now }));
+    await assertSucceeds(updateDoc(at('paused'), { breastSide: 'right', breastSince: now, endAt: null, updatedAt: now }));
+    // Уже идёт — второй «старт» не перезапускает.
+    await assertFails(updateDoc(at('paused'), { breastSince: ago(1), updatedAt: now }));
+
+    // Мл, пока таймер идёт, — свободно.
+    await assertSucceeds(updateDoc(at('run'), { milkMl: 20, formulaMl: 15, updatedAt: now }));
+    // Законченное — правится свободно; снять конец таймером со второго телефона — нет.
+    await assertSucceeds(updateDoc(at('done'), { leftSec: 0, rightSec: 720, updatedAt: now }));
+    await assertFails(updateDoc(at('done'), { leftSec: 900, breastSince: null, endAt: null, updatedAt: now }));
+  });
+});
+
 describe('лекарства', () => {
+  it('владелец удаляет название из списка «добавляли раньше» (BN-edits)', async () => {
+    await assertSucceeds(deleteDoc(doc(as('mom'), 'users', 'mom', 'medicines', 'm1')));
+    await assertFails(deleteDoc(doc(as('dad'), 'users', 'mom', 'medicines', 'm1')));
+  });
+
+  it('владелец правит и удаляет запись подгузника и лекарства (BN-edits)', async () => {
+    const at = (id: string) => doc(as('mom'), 'users', 'mom', 'events', id);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'users', 'mom', 'events', 'd1'), { type: 'diaper', startAt: now, kind: 'pee', updatedAt: now });
+      await setDoc(doc(db, 'users', 'mom', 'events', 'k1'), { type: 'medicine', startAt: now, name: 'Капли', amount: 3, unit: 'капли', updatedAt: now });
+    });
+    await assertSucceeds(updateDoc(at('d1'), { kind: 'both', startAt: now, updatedAt: now }));
+    await assertFails(updateDoc(at('d1'), { kind: 'blue', updatedAt: now }));
+    await assertSucceeds(updateDoc(at('k1'), { name: 'Сироп', amount: 2.5, unit: 'мл', updatedAt: now }));
+    await assertSucceeds(deleteDoc(at('d1')));
+    await assertSucceeds(deleteDoc(at('k1')));
+  });
+
   it('владелец сохраняет «добавляли раньше», кривое — нельзя', async () => {
     const at = (id: string) => doc(as('mom'), 'users', 'mom', 'medicines', id);
     await assertSucceeds(setDoc(at('m2'), { name: 'Сироп', usualAmount: 2.5, unit: 'мл', updatedAt: now }));

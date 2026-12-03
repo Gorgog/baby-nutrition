@@ -1,7 +1,7 @@
 // Сценарий со скриншотами против эмуляторов (данные — синтетика из npm run seed).
 // Нужны: npm run emulators, npm run seed, npm run dev (Vite на :5173). Браузер — системный Chrome.
 // usage: node scripts/shots.mjs <папка-для-скринов>
-// Окно 390×844 — экран телефона: приложение мобильное (решение design-v1).
+// Окно 390×844 — экран телефона: приложение мобильное (решение design-v1). Другой размер — SHOTS_SIZE=360x640.
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -10,9 +10,11 @@ const out = resolve(process.argv[2] ?? 'shots');
 mkdirSync(out, { recursive: true });
 const APP = process.env.APP_URL ?? 'http://localhost:5173';
 
+const [width, height] = (process.env.SHOTS_SIZE ?? '390x844').split('x').map(Number);
+
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const ctx = await browser.newContext({
-  viewport: { width: 390, height: 844 },
+  viewport: { width, height },
   deviceScaleFactor: 2,
   locale: 'ru-RU',
   timezoneId: 'Asia/Tbilisi'

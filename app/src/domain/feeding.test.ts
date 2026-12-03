@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { breastIntent, breastSecs, defaultTab, feedingText, finishPatch, liveSummary, openTab, pauseBreast, resumeBreast } from './feeding';
+import {
+  breastEditPatch,
+  breastIntent,
+  breastSecs,
+  bottleMl,
+  defaultTab,
+  feedingText,
+  finishPatch,
+  lastSide,
+  liveSummary,
+  mlPatch,
+  openTab,
+  runningSide,
+  sideSecs
+} from './feeding';
 import type { FeedingEvent } from './types';
 
 const t = (h: number, m = 0, s = 0) => new Date(2026, 10, 30, h, m, s);
@@ -8,127 +22,173 @@ const f = (p: Partial<FeedingEvent> = {}): FeedingEvent => ({
   type: 'feeding',
   startAt: t(10),
   endAt: null,
-  ml: 0,
+  milkMl: 0,
+  formulaMl: 0,
+  leftSec: 0,
+  rightSec: 0,
+  otherSec: 0,
+  breastSide: null,
+  breastSince: null,
   ...p
 });
 
-describe('breastSecs — время у груди', () => {
-  it('старая запись без полей груди — 0', () => {
+describe('время у груди — по сторонам (BN-edits)', () => {
+  it('пусто — 0, ничего не идёт', () => {
     expect(breastSecs(f(), t(11))).toBe(0);
+    expect(runningSide(f())).toBeNull();
   });
-  it('на паузе — только накопленное', () => {
-    expect(breastSecs(f({ breastSec: 125, breastSince: null }), t(11))).toBe(125);
+  it('на паузе — накопленное каждой стороны, сумма — всех', () => {
+    const e = f({ leftSec: 420, rightSec: 300, otherSec: 60 });
+    expect(sideSecs(e, 'left', t(11))).toBe(420);
+    expect(sideSecs(e, 'right', t(11))).toBe(300);
+    expect(breastSecs(e, t(11))).toBe(780);
   });
-  it('таймер идёт — накопленное плюс с момента запуска', () => {
-    expect(breastSecs(f({ breastSec: 60, breastSince: t(10, 5) }), t(10, 7, 30))).toBe(60 + 150);
+  it('идёт правая — идущий отрезок только у правой', () => {
+    const e = f({ leftSec: 60, rightSec: 30, breastSide: 'right', breastSince: t(10, 5) });
+    expect(runningSide(e)).toBe('right');
+    expect(sideSecs(e, 'right', t(10, 7, 30))).toBe(30 + 150);
+    expect(sideSecs(e, 'left', t(10, 7, 30))).toBe(60);
+    expect(breastSecs(e, t(10, 7, 30))).toBe(240);
   });
-  it('часы другого телефона впереди — не уходит в минус', () => {
-    expect(breastSecs(f({ breastSec: 30, breastSince: t(10, 5) }), t(10, 4))).toBe(30);
+  it('старая идущая запись без стороны — идёт «грудь без стороны»', () => {
+    const e = f({ legacy: true, otherSec: 60, breastSince: t(10, 5) });
+    expect(runningSide(e)).toBe('other');
+    expect(sideSecs(e, 'other', t(10, 6))).toBe(120);
   });
-  it('кормление закончено, а таймер в записи остался (старый снимок второго телефона) — счёт до конца, не дальше (ревью M1)', () => {
-    const e = f({ endAt: t(10, 20), breastSec: 0, breastSince: t(10, 5) });
-    expect(breastSecs(e, t(13, 20))).toBe(900);
-  });
-  it('не больше суток (предел правил базы)', () => {
-    expect(breastSecs(f({ breastSec: 86000, breastSince: t(0) }), t(23))).toBe(86400);
+  it('часы другого телефона впереди — не в минус; закончено — счёт до конца; не больше суток', () => {
+    expect(sideSecs(f({ leftSec: 30, breastSide: 'left', breastSince: t(10, 5) }), 'left', t(10, 4))).toBe(30);
+    const done = f({ endAt: t(10, 20), breastSide: 'left', breastSince: t(10, 5) });
+    expect(sideSecs(done, 'left', t(13))).toBe(900);
+    expect(sideSecs(f({ leftSec: 86000, breastSide: 'left', breastSince: t(0) }), 'left', t(23))).toBe(86400);
   });
 });
 
-describe('пауза и продолжение', () => {
-  it('пауза переносит идущее время в накопленное и снимает таймер', () => {
-    expect(pauseBreast(f({ breastSec: 60, breastSince: t(10, 5) }), t(10, 6))).toEqual({ breastSec: 120, breastSince: null });
-  });
-  it('продолжение — таймер с этого момента, накопленное передаёт как есть (база сверит его, 3-й круг ревью M2)', () => {
-    expect(resumeBreast(t(10, 9), 60)).toEqual({ breastSec: 60, breastSince: t(10, 9) });
-  });
-});
-
-describe('breastIntent — нажатие по свежему состоянию записи с сервера (ревью M1)', () => {
-  it('«Стоп»: идёт — пауза по серверному началу отрезка, не по снимку телефона', () => {
-    // endAt: null — «кормление идёт»: по уже законченной записи база такой «Стоп» отклонит (3-й круг ревью M2).
-    expect(breastIntent(f({ breastSec: 0, breastSince: t(10, 5) }), false, t(10, 10))).toEqual({
-      breastSec: 300,
-      breastSince: null,
-      endAt: null
-    });
-  });
-  it('«Стоп», а второй телефон уже поставил паузу — ничего не пишем (не 25 минут вместо 5)', () => {
-    expect(breastIntent(f({ breastSec: 300, breastSince: null }), false, t(10, 30))).toBeNull();
-  });
-  it('«Продолжить», а таймер уже идёт с другого телефона (или двойное нажатие) — ничего не пишем', () => {
-    expect(breastIntent(f({ breastSec: 60, breastSince: t(10, 5) }), true, t(10, 6))).toBeNull();
-  });
-  it('«Засечь время» / «Продолжить» на паузе — таймер с этого момента', () => {
-    expect(breastIntent(f({ breastSec: 60, breastSince: null }), true, t(10, 9))).toEqual({
-      breastSec: 60,
+describe('breastIntent — нажатия по снимку записи', () => {
+  it('«Засечь» левую на паузе: таймер с этого момента, накопленное как видит телефон (база сверит)', () => {
+    expect(breastIntent(f({ leftSec: 60, rightSec: 30 }), 'left', t(10, 9))).toEqual({
+      leftSec: 60,
+      rightSec: 30,
+      breastSide: 'left',
       breastSince: t(10, 9),
       endAt: null
     });
   });
-  it('кормление уже закончено — таймер не трогаем', () => {
-    expect(breastIntent(f({ endAt: t(10, 20) }), true, t(10, 30))).toBeNull();
+  it('смена на правую на ходу — одной записью: левая в накопленное, правая стартует', () => {
+    const e = f({ leftSec: 60, breastSide: 'left', breastSince: t(10, 5) });
+    expect(breastIntent(e, 'right', t(10, 10))).toEqual({
+      leftSec: 360,
+      rightSec: 0,
+      breastSide: 'right',
+      breastSince: t(10, 10),
+      endAt: null
+    });
+  });
+  it('та же сторона уже идёт — ничего; закончено — ничего', () => {
+    expect(breastIntent(f({ breastSide: 'left', breastSince: t(10, 5) }), 'left', t(10, 6))).toBeNull();
+    expect(breastIntent(f({ endAt: t(10, 20) }), 'left', t(10, 30))).toBeNull();
+  });
+  it('«Стоп»: идёт — пауза своей стороны; уже пауза — ничего', () => {
+    expect(breastIntent(f({ rightSec: 30, breastSide: 'right', breastSince: t(10, 5) }), 'stop', t(10, 10))).toEqual({
+      leftSec: 0,
+      rightSec: 330,
+      breastSince: null,
+      endAt: null
+    });
+    expect(breastIntent(f({ rightSec: 30 }), 'stop', t(10, 10))).toBeNull();
+  });
+  it('старая запись: любое нажатие переписывает её в новый формат; идущая «грудь» — в otherSec', () => {
+    const old = f({ legacy: true, milkMl: 0, formulaMl: 30, otherSec: 60, breastSince: t(10, 5) });
+    expect(breastIntent(old, 'left', t(10, 10))).toEqual({
+      milkMl: 0,
+      formulaMl: 30,
+      leftSec: 0,
+      rightSec: 0,
+      otherSec: 360,
+      breastSide: 'left',
+      breastSince: t(10, 10),
+      endAt: null
+    });
+    expect(breastIntent(old, 'stop', t(10, 10))).toEqual({
+      milkMl: 0,
+      formulaMl: 30,
+      leftSec: 0,
+      rightSec: 0,
+      otherSec: 360,
+      breastSince: null,
+      endAt: null
+    });
   });
 });
 
-describe('finishPatch — «Закончить» по свежему состоянию записи (ревью M1)', () => {
-  it('таймер идёт — останавливается концом кормления', () => {
-    expect(finishPatch(f({ breastSec: 60, breastSince: t(10, 5) }), t(10, 10))).toEqual({
+describe('finishPatch, mlPatch, breastEditPatch', () => {
+  it('«Закончить»: идущая сторона останавливается концом кормления; на паузе — только конец', () => {
+    expect(finishPatch(f({ leftSec: 60, breastSide: 'left', breastSince: t(10, 5) }), t(10, 10))).toEqual({
       endAt: t(10, 10),
-      breastSec: 360,
+      leftSec: 360,
+      breastSince: null
+    });
+    expect(finishPatch(f({ leftSec: 60, breastSide: 'left' }), t(10, 10))).toEqual({ endAt: t(10, 10) });
+  });
+  it('мл молока и смеси — каждое своё поле', () => {
+    expect(mlPatch(f({ milkMl: 20 }), 'formula', 15, t(10))).toEqual({ formulaMl: 15 });
+    expect(mlPatch(f(), 'milk', 2500, t(10))).toEqual({ milkMl: 2000 });
+  });
+  it('старая запись: правка мл переписывает её целиком', () => {
+    expect(mlPatch(f({ legacy: true, milkMl: 40 }), 'formula', 15, t(10))).toEqual({
+      milkMl: 40,
+      formulaMl: 15,
+      leftSec: 0,
+      rightSec: 0,
+      otherSec: 0,
       breastSince: null
     });
   });
-  it('таймер на паузе — только конец', () => {
-    expect(finishPatch(f({ breastSec: 60, breastSince: null }), t(10, 10))).toEqual({ endAt: t(10, 10) });
+  it('правка минут стороны в законченном кормлении', () => {
+    expect(breastEditPatch(f({ endAt: t(11), leftSec: 60 }), 'right', 300, t(12))).toEqual({ rightSec: 300, breastSince: null });
+    expect(breastEditPatch(f({ endAt: t(11) }), 'left', 90_000, t(12))).toEqual({ leftSec: 86400, breastSince: null });
   });
 });
 
-describe('defaultTab — то, чем кормили в прошлый раз', () => {
-  it('первого кормления не было — грудь, молоко', () => {
+describe('вкладки и подсказка о прошлой стороне', () => {
+  it('прошлое кормление: грудь — грудь; только смесь — бутылочка, смесь; ничего — грудь, молоко', () => {
     expect(defaultTab(null)).toEqual({ tab: 'breast', bottleKind: 'milk' });
+    expect(defaultTab(f({ formulaMl: 60, endAt: t(11) }))).toEqual({ tab: 'bottle', bottleKind: 'formula' });
+    expect(defaultTab(f({ leftSec: 600, milkMl: 30, endAt: t(11) }))).toEqual({ tab: 'breast', bottleKind: 'milk' });
+    expect(defaultTab(f({ endAt: t(11) }))).toEqual({ tab: 'breast', bottleKind: 'milk' });
   });
-  it('в прошлый раз только бутылочка со смесью — бутылочка, смесь', () => {
-    expect(defaultTab(f({ ml: 60, bottleKind: 'formula', endAt: t(11) }))).toEqual({ tab: 'bottle', bottleKind: 'formula' });
-  });
-  it('в прошлый раз грудь (и докорм) — грудь, вид бутылочки из прошлого', () => {
-    expect(defaultTab(f({ ml: 30, breastSec: 600, bottleKind: 'formula', endAt: t(11) }))).toEqual({
-      tab: 'breast',
-      bottleKind: 'formula'
-    });
-  });
-  it('старая запись (только мл) — бутылочка, молоко', () => {
-    expect(defaultTab(f({ ml: 40, endAt: t(11) }))).toEqual({ tab: 'bottle', bottleKind: 'milk' });
-  });
-});
-
-describe('openTab — вкладка при возврате к идущему кормлению', () => {
-  const last = f({ ml: 60, bottleKind: 'formula', endAt: t(9) });
-  it('таймер груди идёт — грудь', () => {
-    expect(openTab(f({ breastSince: t(10, 1), ml: 20 }), last)).toBe('breast');
-  });
-  it('только мл бутылочки — бутылочка', () => {
-    expect(openTab(f({ ml: 20 }), null)).toBe('bottle');
-  });
-  it('грудь на паузе без мл — грудь', () => {
-    expect(openTab(f({ breastSec: 40 }), last)).toBe('breast');
-  });
-  it('ничего ещё не внесено — как в прошлый раз', () => {
+  it('возврат к идущему: таймер идёт — грудь; только мл — бутылочка; пусто — как в прошлый раз', () => {
+    const last = f({ formulaMl: 60, endAt: t(9) });
+    expect(openTab(f({ breastSide: 'left', breastSince: t(10, 1), milkMl: 20 }), last)).toBe('breast');
+    expect(openTab(f({ milkMl: 20 }), null)).toBe('bottle');
+    expect(openTab(f({ rightSec: 40 }), last)).toBe('breast');
     expect(openTab(f(), last)).toBe('bottle');
-    expect(openTab(f(), null)).toBe('breast');
+  });
+  it('«в прошлый раз последней была …» — сторона последнего законченного кормления грудью', () => {
+    expect(lastSide(null)).toBeNull();
+    expect(lastSide(f({ endAt: t(9), leftSec: 300, rightSec: 200, breastSide: 'right' }))).toBe('right');
+    expect(lastSide(f({ endAt: t(9), formulaMl: 60 }))).toBeNull();
+    expect(lastSide(f({ endAt: t(9), legacy: true, otherSec: 300 }))).toBeNull();
   });
 });
 
 describe('подписи кормления', () => {
-  it('идёт: «грудь мм:сс · смесь N мл», пусто — пустая строка', () => {
-    expect(liveSummary(f(), t(11))).toBe('');
-    expect(liveSummary(f({ breastSec: 252, ml: 30, bottleKind: 'formula' }), t(11))).toBe('грудь 04:12 · смесь 30 мл');
-    expect(liveSummary(f({ ml: 30 }), t(11))).toBe('молоко 30 мл');
+  it('мл бутылочки — сумма молока и смеси', () => {
+    expect(bottleMl(f({ milkMl: 20, formulaMl: 15 }))).toBe(35);
   });
-  it('в ленте и итоге: минуты груди и мл бутылочки', () => {
+  it('идёт: «левая мм:сс · правая мм:сс · молоко N мл · смесь N мл», пусто — пустая строка', () => {
+    expect(liveSummary(f(), t(11))).toBe('');
+    expect(liveSummary(f({ leftSec: 252, rightSec: 60, milkMl: 20, formulaMl: 15 }), t(11))).toBe(
+      'левая 04:12 · правая 01:00 · молоко 20 мл · смесь 15 мл'
+    );
+    expect(liveSummary(f({ legacy: true, otherSec: 252 }), t(11))).toBe('грудь 04:12');
+  });
+  it('в ленте и итоге: минуты сторон и мл', () => {
     const now = t(12);
-    expect(feedingText(f({ breastSec: 12 * 60 + 40, ml: 30, bottleKind: 'formula' }), now)).toBe('грудь 12 мин · смесь 30 мл');
-    expect(feedingText(f({ breastSec: 20 }), now)).toBe('грудь <1 мин');
-    expect(feedingText(f({ ml: 45 }), now)).toBe('молоко 45 мл');
+    expect(feedingText(f({ leftSec: 7 * 60 + 40, rightSec: 300, formulaMl: 30 }), now)).toBe(
+      'левая 7 мин · правая 5 мин · смесь 30 мл'
+    );
+    expect(feedingText(f({ rightSec: 20 }), now)).toBe('правая <1 мин');
+    expect(feedingText(f({ legacy: true, otherSec: 720, milkMl: 45 }), now)).toBe('грудь 12 мин · молоко 45 мл');
     expect(feedingText(f(), now)).toBe('0 мл');
   });
 });
