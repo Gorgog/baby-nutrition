@@ -1,4 +1,4 @@
-// Регрессия по находкам ревью BN-v1, регистрации BN-signup, аккаунта без семьи BN-account и груди/бутылочки BN-feeding — браузер против эмуляторов (синтетика), без скринов.
+// Регрессия по находкам ревью BN-v1, регистрации BN-signup, аккаунта без семьи BN-account, груди/бутылочки BN-feeding и правок BN-edits — браузер против эмуляторов (синтетика), без скринов.
 // Нужны: npm run emulators, npm run dev (:5173). Сценарий сам пересеивает данные (scripts/seed-emulator.mjs).
 // usage: node scripts/regress.mjs   → «ok N из N» или список упавших, код выхода 1.
 // Свои данные в общих эмуляторах: GCLOUD_PROJECT=<demo-id> APP_URL=<Vite с VITE_EMULATOR_PROJECT=<demo-id>>.
@@ -126,8 +126,8 @@ await check('M1b два старта, «Отменить» — фантом не
   await b.context().close();
 });
 
-// M2: «Сохранить» у последнего кормления без изменений не переставляет напоминание.
-await check('M2 «Сохранить» без изменений — напоминание то же', async () => {
+// R2 (BN-edits, было M2): просмотр записанного кормления — блока напоминания нет, «Готово» напоминание не трогает.
+await check('R2 просмотр записанного кормления — без «Когда напомнить», «Готово» не трогает напоминание', async () => {
   const p = await page();
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
   const last = (await db.collection(`users/${MOM}/events`).where('type', '==', 'feeding').get()).docs
@@ -135,16 +135,39 @@ await check('M2 «Сохранить» без изменений — напом�
     .sort((x, y) => y.get('endAt').toMillis() - x.get('endAt').toMillis())[0];
   const due = Timestamp.fromMillis(last.get('endAt').toMillis() + 120 * 60_000);
   await db.doc(`reminders/${MOM}`).set({ dueAt: due, sentAt: null });
-  await p.evaluate(() => localStorage.setItem('bn-reminder-choice', 'none'));
   await p.goto(`${APP}/feeding/${last.id}/done`);
   await p.getByText('Кормление записано').waitFor();
-  await p.getByRole('button', { name: /Сохранить/ }).click();
-  await p.waitForTimeout(1000);
+  await p.waitForTimeout(500);
+  expect(!(await p.getByText('Когда напомнить покормить?').isVisible()), 'блок напоминания виден при просмотре');
+  await p.getByRole('button', { name: 'Готово' }).click();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.waitForTimeout(800);
   const r = await db.doc(`reminders/${MOM}`).get();
   expect(
     r.exists && r.get('dueAt').toMillis() === due.toMillis(),
     `напоминание изменилось: ${r.exists ? r.get('dueAt').toDate().toISOString() : 'удалено'}`
   );
+  await p.context().close();
+});
+
+// R1 (BN-edits): «+30 мин» и «+1 ч» на главной сдвигают напоминание от его срока.
+await check('R1 «+30 мин» и «+1 ч» на главной сдвигают напоминание', async () => {
+  const due = Timestamp.fromMillis(Date.now() + 60 * 60_000);
+  await db.doc(`reminders/${MOM}`).set({ dueAt: due, sentAt: null });
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.getByRole('button', { name: '+30 мин' }).click();
+  const want = async (ms) => {
+    let r = await db.doc(`reminders/${MOM}`).get();
+    for (let i = 0; i < 20 && r.get('dueAt').toMillis() !== ms; i++) {
+      await p.waitForTimeout(300);
+      r = await db.doc(`reminders/${MOM}`).get();
+    }
+    expect(r.get('dueAt').toMillis() === ms, `срок ${r.get('dueAt').toDate().toISOString()}, ждали ${new Date(ms).toISOString()}`);
+  };
+  await want(due.toMillis() + 30 * 60_000);
+  await p.getByRole('button', { name: '+1 ч' }).click();
+  await want(due.toMillis() + 90 * 60_000);
   await p.context().close();
 });
 
@@ -343,26 +366,40 @@ await check('W1 выгрузка с «Недели» без интернета �
   await p.context().close();
 });
 
-// ── BN-feeding: грудь и бутылочка в одной записи ──────────────────────
+// ── BN-feeding / BN-edits: грудь (левая и правая) и бутылочка (молоко и смесь) в одной записи ─────────────
 const runningDoc = async () => (await running())[0];
 const breastClock = async (p) => p.locator('.big-num .num').innerText();
 const toSec = (t) => t.split(':').reduce((a, x) => a * 60 + Number(x), 0);
+const waitDoc = async (p, ref, ok) => {
+  let d = await ref.get();
+  for (let i = 0; i < 20 && !ok(d); i++) {
+    await p.waitForTimeout(300);
+    d = await ref.get();
+  }
+  return d;
+};
+const ownEvent = async (data) => {
+  const ref = db.collection(`users/${MOM}/events`).doc();
+  await ref.set({ startAt: Timestamp.fromMillis(Date.now() - 5 * 60_000), ...data, updatedAt: Timestamp.now() });
+  return ref;
+};
 
 await check('F1 таймер груди: вкладка «Бутылочка» ставит паузу, назад — время не обнулилось, «Продолжить» считает дальше', async () => {
   const p = await page();
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
   await p.getByRole('link', { name: /Начать кормление/ }).click();
   await p.getByRole('radio', { name: 'Грудь' }).click();
+  await p.getByRole('radio', { name: /Левая/ }).click();
   await p.getByRole('button', { name: 'Засечь время' }).click();
   await p.waitForTimeout(3200);
   await p.getByRole('radio', { name: 'Бутылочка' }).click();
   await p.waitForTimeout(2500);
   const d = await runningDoc();
   expect(d.get('breastSince') === null, 'таймер в базе не на паузе');
-  expect(d.get('breastSec') >= 3 && d.get('breastSec') <= 5, `накоплено ${d.get('breastSec')} с, ждали 3–5`);
+  expect(d.get('leftSec') >= 3 && d.get('leftSec') <= 5, `накоплено ${d.get('leftSec')} с, ждали 3–5`);
   await p.getByRole('radio', { name: 'Грудь' }).click();
   const paused = toSec(await breastClock(p));
-  expect(paused === d.get('breastSec'), `на экране ${paused} с, в базе ${d.get('breastSec')} с — пауза шла дальше`);
+  expect(paused === d.get('leftSec'), `на экране ${paused} с, в базе ${d.get('leftSec')} с — пауза шла дальше`);
   await p.getByRole('button', { name: 'Продолжить' }).click();
   // Часы экрана тикают раз в секунду — запас в секунду сверх ожидаемых двух.
   await p.waitForTimeout(3200);
@@ -371,24 +408,29 @@ await check('F1 таймер груди: вкладка «Бутылочка» �
   await p.context().close();
 });
 
-await check('F2 мл и смесь бутылочки сохраняются при смене вкладок — одна запись', async () => {
+await check('F2 молоко и смесь — свои мл: переключение не сбрасывает, одна запись (BN-edits)', async () => {
   const p = await page();
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
   const before = (await running()).length;
   await p.getByRole('link', { name: /Начать кормление/ }).click();
   await p.getByRole('radio', { name: 'Бутылочка' }).click();
-  await p.getByRole('radio', { name: 'Смесь' }).click();
+  await p.getByRole('radio', { name: /Молоко/ }).click();
   await p.getByRole('button', { name: '+20', exact: true }).click();
+  await p.getByRole('radio', { name: /Смесь/ }).click();
+  await p.getByRole('button', { name: 'Ввести, сколько выпил' }).getByText('0 мл').waitFor({ timeout: 5000 });
+  await p.getByRole('button', { name: '+10', exact: true }).click();
   await p.getByRole('button', { name: '+5', exact: true }).click();
   await p.getByRole('radio', { name: 'Грудь' }).click();
   await p.getByRole('radio', { name: 'Бутылочка' }).click();
-  await p.getByText('25 мл').first().waitFor();
-  expect((await p.getByRole('radio', { name: 'Смесь' }).getAttribute('aria-checked')) === 'true', 'смесь не выбрана');
+  await p.getByRole('radio', { name: /Молоко/ }).click();
+  await p.getByRole('button', { name: 'Ввести, сколько выпил' }).getByText('20 мл').waitFor({ timeout: 5000 });
+  await p.getByRole('radio', { name: /Смесь/ }).click();
+  await p.getByRole('button', { name: 'Ввести, сколько выпил' }).getByText('15 мл').waitFor({ timeout: 5000 });
   await p.waitForTimeout(1500);
   const list = await running();
   expect(list.length === before + 1, `идущих записей ${list.length}, ждали ${before + 1}`);
-  const d = list.find((x) => x.get('ml') === 25);
-  expect(d && d.get('bottleKind') === 'formula', 'в базе нет записи 25 мл смеси');
+  const d = list.find((x) => x.get('milkMl') === 20);
+  expect(d && d.get('formulaMl') === 15, 'в базе нет записи молоко 20 + смесь 15');
   await p.context().close();
 });
 
@@ -397,12 +439,14 @@ await check('F3 второй телефон видит идущий таймер
   await a.getByRole('heading', { name: 'Сегодня' }).waitFor();
   await a.getByRole('link', { name: /Начать кормление/ }).click();
   await a.getByRole('radio', { name: 'Грудь' }).click();
+  await a.getByRole('radio', { name: /Правая/ }).click();
   await a.getByRole('button', { name: 'Засечь время' }).click();
   await a.waitForTimeout(3000);
   const b = await page();
   await b.getByRole('heading', { name: 'Сегодня' }).waitFor();
   await b.getByRole('link', { name: /Вернуться к кормлению/ }).click();
   await b.getByRole('button', { name: 'Стоп' }).waitFor();
+  expect((await b.getByRole('radio', { name: /Правая/ }).getAttribute('aria-checked')) === 'true', 'второй телефон не на правой');
   const t = toSec(await breastClock(b));
   expect(t >= 2, `второй телефон показывает ${t} с`);
   await a.context().close();
@@ -410,18 +454,16 @@ await check('F3 второй телефон видит идущий таймер
 });
 
 await check('F4 «Закончить» при идущем таймере — минуты в итоге и в плитке «мин у груди»', async () => {
-  // Своё кормление: 2 мин 30 с накоплено + идёт ещё минуту — итог 3 мин.
-  const ref = db.collection(`users/${MOM}/events`).doc();
-  const startAt = Timestamp.fromMillis(Date.now() - 5 * 60_000);
-  await ref.set({
+  // Своё кормление: 2 мин 30 с у левой накоплено + идёт ещё минуту — итог 3 мин.
+  const ref = await ownEvent({
     type: 'feeding',
-    startAt,
     endAt: null,
-    ml: 0,
-    bottleKind: 'milk',
-    breastSec: 150,
-    breastSince: Timestamp.fromMillis(Date.now() - 61_000),
-    updatedAt: Timestamp.now()
+    milkMl: 0,
+    formulaMl: 0,
+    leftSec: 150,
+    rightSec: 0,
+    breastSide: 'left',
+    breastSince: Timestamp.fromMillis(Date.now() - 61_000)
   });
   const p = await page();
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
@@ -430,14 +472,10 @@ await check('F4 «Закончить» при идущем таймере — м
   await p.getByRole('link', { name: /Вернуться к кормлению/ }).click();
   await p.getByRole('button', { name: /Закончить кормление/ }).click();
   await p.getByText('Кормление записано').waitFor();
-  await p.getByRole('button', { name: 'Изменить, сколько минут у груди' }).getByText('3 мин').waitFor();
-  let d = await ref.get();
-  for (let i = 0; i < 10 && d.get('endAt') === null; i++) {
-    await p.waitForTimeout(300);
-    d = await ref.get();
-  }
+  await p.getByRole('button', { name: 'Изменить: Левая грудь' }).getByText('3 мин').waitFor();
+  const d = await waitDoc(p, ref, (x) => x.get('endAt') !== null);
   expect(d.get('breastSince') === null && d.get('endAt') !== null, 'таймер не остановлен или нет конца');
-  expect(d.get('breastSec') >= 210 && d.get('breastSec') <= 215, `в базе ${d.get('breastSec')} с`);
+  expect(d.get('leftSec') >= 210 && d.get('leftSec') <= 215, `в базе ${d.get('leftSec')} с`);
   await p.getByRole('button', { name: /Сохранить/ }).click();
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
   const minAfter = await tile();
@@ -446,21 +484,23 @@ await check('F4 «Закончить» при идущем таймере — м
   await p.context().close();
 });
 
-await check('F5 итог: обе строки всегда — забытую грудь и мл можно внести, ноль строку не прячет (ревью H1)', async () => {
+await check('F5 итог: все строки всегда — забытую грудь и мл можно внести, ноль строку не прячет (ревью H1)', async () => {
   const p = await page();
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
   await p.getByRole('link', { name: /Начать кормление/ }).click();
   await p.getByRole('radio', { name: 'Бутылочка' }).click();
   await p.getByRole('button', { name: /Закончить кормление/ }).click();
   await p.getByText('Кормление записано').waitFor();
-  await p.getByRole('button', { name: 'Изменить, сколько минут у груди' }).click();
-  await p.getByLabel('Сколько минут у груди').fill('12');
+  await p.getByRole('button', { name: 'Изменить: Правая грудь' }).click();
+  await p.getByLabel('Правая грудь, мин').fill('12');
   await p.getByRole('button', { name: 'OK' }).click();
-  await p.getByRole('button', { name: 'Изменить, сколько выпил' }).click();
-  await p.getByLabel('Сколько выпил, мл').fill('0');
+  await p.getByRole('button', { name: 'Изменить: Смесь' }).click();
+  await p.getByLabel('Смесь, мл').fill('30');
   await p.getByRole('button', { name: 'OK' }).click();
-  await p.getByRole('button', { name: 'Изменить, сколько минут у груди' }).getByText('12 мин').waitFor();
-  await p.getByRole('button', { name: 'Изменить, сколько выпил' }).getByText('0 мл').waitFor();
+  await p.getByRole('button', { name: 'Изменить: Правая грудь' }).getByText('12 мин').waitFor();
+  await p.getByRole('button', { name: 'Изменить: Смесь' }).getByText('30 мл').waitFor();
+  await p.getByRole('button', { name: 'Изменить: Левая грудь' }).getByText('0 мин').waitFor();
+  await p.getByRole('button', { name: 'Изменить: Молоко' }).getByText('0 мл').waitFor();
   await p.context().close();
 });
 
@@ -482,28 +522,142 @@ await check('F7 случайно засекли грудь — меньше ми
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
   await p.getByRole('link', { name: /Начать кормление/ }).click();
   await p.getByRole('radio', { name: 'Грудь' }).click();
+  await p.getByRole('radio', { name: /Левая/ }).click();
   await p.getByRole('button', { name: 'Засечь время' }).click();
   await p.waitForTimeout(3000);
   await p.getByRole('button', { name: /Закончить кормление/ }).click();
   await p.getByText('Кормление записано').waitFor();
   const url = p.url();
-  await p.getByRole('button', { name: 'Изменить, сколько минут у груди' }).click();
-  await p.getByLabel('Сколько минут у груди').fill('0');
+  await p.getByRole('button', { name: 'Изменить: Левая грудь' }).click();
+  await p.getByLabel('Левая грудь, мин').fill('0');
   await p.getByRole('button', { name: 'OK' }).click();
-  await p.getByRole('button', { name: 'Изменить, сколько минут у груди' }).getByText('0 мин').waitFor({ timeout: 5000 });
-  await p.getByRole('button', { name: 'Изменить, сколько выпил' }).click();
-  await p.getByLabel('Сколько выпил, мл').fill('40');
+  await p.getByRole('button', { name: 'Изменить: Левая грудь' }).getByText('0 мин').waitFor({ timeout: 5000 });
+  await p.getByRole('button', { name: 'Изменить: Молоко' }).click();
+  await p.getByLabel('Молоко, мл').fill('40');
   await p.getByRole('button', { name: /Сохранить/ }).click();
   await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
   // Проверяем базу, а не перезагрузку страницы: та обрывает запись, ещё не ушедшую на сервер.
   const ref = db.doc(`users/${MOM}/events/${new URL(url).pathname.split('/')[2]}`);
-  let d = await ref.get();
-  for (let i = 0; i < 20 && d.get('ml') !== 40; i++) {
+  const d = await waitDoc(p, ref, (x) => x.get('milkMl') === 40);
+  expect(d.get('milkMl') === 40, `в базе ${d.get('milkMl')} мл молока, ждали 40`);
+  expect(d.get('leftSec') === 0, `у левой в базе ${d.get('leftSec')} с, ждали 0`);
+  await p.context().close();
+});
+
+await check('F8 смена груди на ходу: таймер переходит на правую, левая в накопленном (BN-edits)', async () => {
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.getByRole('link', { name: /Начать кормление/ }).click();
+  await p.getByRole('radio', { name: 'Грудь' }).click();
+  await p.getByRole('radio', { name: /Левая/ }).click();
+  await p.getByRole('button', { name: 'Засечь время' }).click();
+  await p.waitForTimeout(2500);
+  await p.getByRole('radio', { name: /Правая/ }).click();
+  await p.getByRole('button', { name: 'Стоп' }).waitFor();
+  await p.waitForTimeout(1500);
+  const d = await runningDoc();
+  expect(d.get('breastSide') === 'right' && d.get('breastSince') !== null, 'таймер не перешёл на правую');
+  expect(d.get('leftSec') >= 2 && d.get('leftSec') <= 4, `левая накопила ${d.get('leftSec')} с, ждали 2–4`);
+  await p.context().close();
+});
+
+await check('F9 старая запись: строка «Грудь», правка переписывает её в новый формат (BN-edits)', async () => {
+  const ref = await ownEvent({
+    type: 'feeding',
+    endAt: Timestamp.fromMillis(Date.now() - 60_000),
+    ml: 30,
+    bottleKind: 'formula',
+    breastSec: 600,
+    breastSince: null
+  });
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.goto(`${APP}/feeding/${ref.id}/done`);
+  await p.getByRole('button', { name: 'Изменить: Грудь' }).getByText('10 мин').waitFor();
+  await p.getByRole('button', { name: 'Изменить: Смесь' }).getByText('30 мл').waitFor();
+  expect(!(await p.getByRole('button', { name: 'Изменить: Левая грудь' }).count()), 'у старой записи есть «Левая»');
+  await p.getByRole('button', { name: 'Изменить: Молоко' }).click();
+  await p.getByLabel('Молоко, мл').fill('50');
+  await p.getByRole('button', { name: 'OK' }).click();
+  const d = await waitDoc(p, ref, (x) => x.get('milkMl') === 50);
+  expect(d.get('milkMl') === 50 && d.get('formulaMl') === 30 && d.get('otherSec') === 600, 'запись не переписана');
+  expect(d.get('ml') === undefined && d.get('breastSec') === undefined, 'старые поля остались');
+  await p.context().close();
+});
+
+// ── BN-edits: ввод чисел, удаление и правка записей ──────────────────
+await check('N1 «Лекарство»: стёртое число не возвращается, новое набирается', async () => {
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.getByRole('link', { name: 'Лекарство' }).click();
+  const dose = p.getByLabel('Количество');
+  await dose.fill('');
+  await p.waitForTimeout(2200);
+  expect((await dose.inputValue()) === '', `стёртое вернулось: «${await dose.inputValue()}»`);
+  expect(await p.getByRole('button', { name: /Записать/ }).isDisabled(), 'пустое количество, а «Записать» доступна');
+  await dose.pressSequentially('7');
+  await p.waitForTimeout(2200);
+  expect((await dose.inputValue()) === '7', `набрали 7, в поле «${await dose.inputValue()}»`);
+  await p.context().close();
+});
+
+await check('D1 подгузник с главной: открыть, поменять вид, удалить', async () => {
+  const ref = await ownEvent({ type: 'diaper', kind: 'pee' });
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  const hhmm = new Date(Date.now() - 5 * 60_000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tbilisi' });
+  await p.getByRole('link', { name: new RegExp(`${hhmm}.*Подгузник`) }).first().click();
+  await p.getByRole('button', { name: /Покакал/ }).first().waitFor();
+  await p.getByRole('button', { name: /И то и другое/ }).click();
+  let d = await waitDoc(p, ref, (x) => x.get('kind') === 'both');
+  expect(d.get('kind') === 'both', `вид в базе ${d.get('kind')}`);
+  await p.goto(`${APP}/diaper/${ref.id}`);
+  p.once('dialog', (dlg) => dlg.accept());
+  await p.getByRole('button', { name: 'Удалить запись' }).click();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  d = await waitDoc(p, ref, (x) => !x.exists);
+  expect(!d.exists, 'запись подгузника не удалена');
+  await p.context().close();
+});
+
+await check('D2 лекарство с главной: поправить дозу, удалить', async () => {
+  const ref = await ownEvent({ type: 'medicine', name: 'Капли для животика', amount: 3, unit: 'капли' });
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.goto(`${APP}/medicine/${ref.id}`);
+  const dose = p.getByLabel('Количество');
+  await dose.fill('5');
+  await p.getByRole('button', { name: /Сохранить/ }).click();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  let d = await waitDoc(p, ref, (x) => x.get('amount') === 5);
+  expect(d.get('amount') === 5, `доза в базе ${d.get('amount')}`);
+  await p.getByRole('link', { name: /Капли для животика/ }).first().click();
+  p.once('dialog', (dlg) => dlg.accept());
+  await p.getByRole('button', { name: 'Удалить запись' }).click();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  d = await waitDoc(p, ref, (x) => !x.exists);
+  expect(!d.exists, 'запись лекарства не удалена');
+  await p.context().close();
+});
+
+await check('D3 название лекарства удаляется из списка, записанные приёмы остаются', async () => {
+  const events = async () =>
+    (await db.collection(`users/${MOM}/events`).where('type', '==', 'medicine').get()).size;
+  const before = await events();
+  const p = await page();
+  await p.getByRole('heading', { name: 'Сегодня' }).waitFor();
+  await p.getByRole('link', { name: 'Лекарство' }).click();
+  await p.getByRole('button', { name: 'изменить список' }).click();
+  await p.getByRole('button', { name: 'Удалить «Капли для животика»' }).click();
+  await p.getByRole('button', { name: 'готово' }).click();
+  const names = async () => (await db.collection(`users/${MOM}/medicines`).get()).docs.map((d) => d.get('name'));
+  let left = await names();
+  for (let i = 0; i < 20 && left.includes('Капли для животика'); i++) {
     await p.waitForTimeout(300);
-    d = await ref.get();
+    left = await names();
   }
-  expect(d.get('ml') === 40, `в базе ${d.get('ml')} мл, ждали 40`);
-  expect(d.get('breastSec') === 0, `у груди в базе ${d.get('breastSec')} с, ждали 0`);
+  expect(left.length === 1 && left[0] === 'Витамин (пример)', `осталось: ${left.join(', ')}`);
+  expect((await events()) === before, 'записанные приёмы изменились');
   await p.context().close();
 });
 
