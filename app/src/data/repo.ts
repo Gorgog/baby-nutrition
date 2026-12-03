@@ -268,7 +268,13 @@ export function updateDiaper(uid: string, id: string, p: { kind?: DiaperKind; st
 
 export function updateMedicineEvent(uid: string, id: string, e: { name: string; amount: number; unit: MedicineUnit; at: Date }) {
   fire(
-    updateDoc(doc(db, 'users', uid, 'events', id), { startAt: ts(e.at), name: e.name, amount: e.amount, unit: e.unit, ...stamp() })
+    updateDoc(doc(db, 'users', uid, 'events', id), {
+      startAt: ts(e.at),
+      name: e.name,
+      amount: e.amount,
+      unit: e.unit,
+      ...stamp()
+    })
   );
 }
 

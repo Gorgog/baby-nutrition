@@ -35,7 +35,20 @@ export function toCsv(events: readonly DiaryEvent[]): string {
         const now = new Date();
         const min = (s: 'left' | 'right' | 'other') => num(Math.round(sideSecs(e, s, now) / 6) / 10);
         const end = e.endAt ? dateTime(e.endAt) : '';
-        return ['Кормление', start, end, num(e.milkMl), num(e.formulaMl), min('left'), min('right'), min('other'), '', '', '', ''];
+        return [
+          'Кормление',
+          start,
+          end,
+          num(e.milkMl),
+          num(e.formulaMl),
+          min('left'),
+          min('right'),
+          min('other'),
+          '',
+          '',
+          '',
+          ''
+        ];
       }
       const none = ['', '', '', '', ''];
       if (e.type === 'medicine') return ['Лекарство', start, '', ...none, e.name, num(e.amount), e.unit, ''];

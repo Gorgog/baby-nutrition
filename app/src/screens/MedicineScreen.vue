@@ -141,7 +141,9 @@ function remove() {
               <span class="n">{{ m.name }}</span>
               <span class="u">обычно {{ dose(m.usualAmount, m.unit) }}</span>
             </button>
-            <button v-if="editList" type="button" class="x" :aria-label="`Удалить «${m.name}»`" @click="removeName(m.id)">×</button>
+            <button v-if="editList" type="button" class="x" :aria-label="`Удалить «${m.name}»`" @click="removeName(m.id)">
+              ×
+            </button>
           </div>
           <div v-if="adding" class="new">
             <label for="med-name" class="label">Новое лекарство</label>

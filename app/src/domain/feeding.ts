@@ -29,9 +29,7 @@ const banked = (f: FeedingEvent, s: Bank) => f[FIELD[s]];
 export function sideSecs(f: FeedingEvent, side: Bank, now: Date): number {
   const until = f.endAt && f.endAt.getTime() < now.getTime() ? f.endAt : now;
   const run =
-    f.breastSince && runningSide(f) === side
-      ? Math.max(0, Math.floor((until.getTime() - f.breastSince.getTime()) / 1000))
-      : 0;
+    f.breastSince && runningSide(f) === side ? Math.max(0, Math.floor((until.getTime() - f.breastSince.getTime()) / 1000)) : 0;
   return Math.min(BREAST_MAX_SEC, banked(f, side) + run);
 }
 

@@ -52,7 +52,11 @@ function remove() {
     </template>
     <template v-else>
       <p class="label intro">
-        {{ id && rec ? `Запись в ${hhmm(rec.startAt)} — поменяйте, что было, или время.` : 'Одно нажатие — и запись готова, время ставится само.' }}
+        {{
+          id && rec
+            ? `Запись в ${hhmm(rec.startAt)} — поменяйте, что было, или время.`
+            : 'Одно нажатие — и запись готова, время ставится само.'
+        }}
       </p>
       <button
         v-for="k in KINDS"
